@@ -4,6 +4,13 @@ import { logger } from "@/lib/logger";
 import { useAuthStore } from "./user";
 import type { ProxyMode } from "./proxy-pool";
 import { SITE_INVALIDATION_QUERY_KEYS } from "./site-query-keys";
+import {
+  SITE_BATCH_ACTIVE_REFETCH_MS,
+  SITE_BATCH_IDLE_REFETCH_MS,
+  SITE_LIST_IDLE_REFETCH_MS,
+  SITE_STATUS_IDLE_REFETCH_MS,
+  siteBatchRefetchInterval,
+} from "./site-polling";
 
 export enum SitePlatform {
   NewAPI = "new-api",
@@ -282,23 +289,37 @@ export type SiteBatchSummary = {
   samples?: SiteBatchSample[];
 };
 
-export function useSiteBatchSummary(phase: "sync" | "checkin") {
+export interface SitePollingOptions<TData = unknown> {
+  refetchInterval?:
+    | number
+    | false
+    | ((query: { state: { data?: TData } }) => number | false | undefined);
+  refetchIntervalInBackground?: boolean;
+}
+
+export function useSiteBatchSummary(
+  phase: "sync" | "checkin",
+  options?: SitePollingOptions<SiteBatchSummary | null>,
+) {
   return useQuery({
     queryKey: ["sites", "batch-summary", phase],
     queryFn: async () =>
       apiClient.get<SiteBatchSummary | null>(
         `/api/v1/site/batch-summary?phase=${phase}`,
       ),
-    refetchInterval: 30000,
+    refetchInterval: options?.refetchInterval ?? ((query) =>
+      siteBatchRefetchInterval(query.state.data, SITE_BATCH_ACTIVE_REFETCH_MS, SITE_BATCH_IDLE_REFETCH_MS)),
+    refetchIntervalInBackground: options?.refetchIntervalInBackground ?? false,
   });
 }
 
-export function useSiteList() {
+export function useSiteList(options?: SitePollingOptions<SiteServer[]>) {
   return useQuery({
     queryKey: ["sites", "list"],
     queryFn: async () => apiClient.get<SiteServer[]>("/api/v1/site/list"),
     select: normalizeSiteServerList,
-    refetchInterval: 30000,
+    refetchInterval: options?.refetchInterval ?? SITE_LIST_IDLE_REFETCH_MS,
+    refetchIntervalInBackground: options?.refetchIntervalInBackground ?? false,
   });
 }
 
@@ -573,6 +594,7 @@ export function useSiteCheckinLogs(accountId: number, enabled = true) {
     // C250913-12：签到历史非实时数据，30s 轮询 × 每个展开账号在大列表下
     // 产生恒定请求流与列表轮询争带宽；降为 5 分钟。
     refetchInterval: 300_000,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -595,20 +617,22 @@ export function useCheckinAllSites() {
   });
 }
 
-export function useSiteLastSyncTime() {
+export function useSiteLastSyncTime(options?: SitePollingOptions) {
   return useQuery({
     queryKey: ["sites", "last-sync-time"],
     queryFn: async () => apiClient.get<string>("/api/v1/site/last-sync-time"),
-    refetchInterval: 30000,
+    refetchInterval: options?.refetchInterval ?? SITE_STATUS_IDLE_REFETCH_MS,
+    refetchIntervalInBackground: options?.refetchIntervalInBackground ?? false,
   });
 }
 
-export function useSiteLastCheckinTime() {
+export function useSiteLastCheckinTime(options?: SitePollingOptions) {
   return useQuery({
     queryKey: ["sites", "last-checkin-time"],
     queryFn: async () =>
       apiClient.get<string>("/api/v1/site/last-checkin-time"),
-    refetchInterval: 30000,
+    refetchInterval: options?.refetchInterval ?? SITE_STATUS_IDLE_REFETCH_MS,
+    refetchIntervalInBackground: options?.refetchIntervalInBackground ?? false,
   });
 }
 

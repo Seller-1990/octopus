@@ -2,6 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
+import { setQueryClientGetter } from '@/api/query-cache';
 
 export default function QueryProvider({ children }: { children: React.ReactNode }) {
     const [queryClient] = useState(
@@ -15,6 +16,8 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
                 },
             })
     );
+
+    setQueryClientGetter(() => queryClient);
 
     return (
         <QueryClientProvider client={queryClient}>

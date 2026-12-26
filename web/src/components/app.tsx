@@ -1,15 +1,16 @@
 
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from "motion/react"
+import { usePathname } from 'next/navigation';
 import { useAuth } from '@/api/endpoints/user';
 import { LoginForm } from '@/components/modules/login';
 import { APIKeyDashboard } from '@/components/modules/apikey-dashboard';
 import { ContentLoader } from '@/route/content-loader';
 import { NavBar, useNavStore } from '@/components/modules/navbar';
 import { useTranslations } from 'next-intl'
-import Logo, { LOGO_DRAW_END_MS } from '@/components/modules/logo';
+import Logo from '@/components/modules/logo';
 import { Toolbar } from '@/components/modules/toolbar';
 import { NotifyBell } from '@/components/common/NotifyBell';
 import { ChannelTabSwitcher } from '@/components/modules/channel/TabSwitcher';
@@ -17,20 +18,17 @@ import { ProxyPoolDialog } from '@/components/modules/proxy-pool/ProxyPoolDialog
 import { ENTRANCE_VARIANTS } from '@/lib/animations/fluid-transitions';
 import { useQueryClient } from '@tanstack/react-query';
 import { CONTENT_MAP } from '@/route';
+import { selectBootstrapPrefetches } from './bootstrap-prefetch';
 import { apiClient } from '@/api/client';
 import { logger } from '@/lib/logger';
 
-const RETURNING_USER_KEY = 'octopus_visited';
-const RETURNING_LOGO_MS = 300;
-
 export function AppContainer() {
     const { isAuthenticated, isAPIKeyAuth, isLoading: authLoading } = useAuth();
+    const pathname = usePathname();
     const { activeItem, direction } = useNavStore();
     const t = useTranslations('navbar');
     const queryClient = useQueryClient();
 
-    // Logo 动画完成状态 — 回访用户缩短动画时间
-    const [logoAnimationComplete, setLogoAnimationComplete] = useState(false);
     const bootstrapStartedRef = useRef(false);
 
     // 首屏最早的 server-rendered loader：一旦客户端开始渲染，就淡出移除
@@ -43,17 +41,7 @@ export function AppContainer() {
         return () => clearTimeout(timer);
     }, []);
 
-    useEffect(() => {
-        const isReturning = sessionStorage.getItem(RETURNING_USER_KEY) === '1';
-        const duration = isReturning ? RETURNING_LOGO_MS : LOGO_DRAW_END_MS;
-        const timer = setTimeout(() => {
-            setLogoAnimationComplete(true);
-            sessionStorage.setItem(RETURNING_USER_KEY, '1');
-        }, duration);
-        return () => clearTimeout(timer);
-    }, []);
-
-    // 后台预取数据 — 不阻塞内容渲染，React Query 缓存就绪后自动触发组件重渲染
+    // 按当前路由预取首屏查询 — 不阻塞内容渲染，React Query 缓存就绪后自动触发组件重渲染
     useEffect(() => {
         if (authLoading) return;
         if (!isAuthenticated) return;
@@ -61,128 +49,31 @@ export function AppContainer() {
         if (bootstrapStartedRef.current) return;
         bootstrapStartedRef.current = true;
 
-        const prefetches: Array<Promise<unknown>> = [];
+        const component = CONTENT_MAP[activeItem];
+        const prefetches: Array<Promise<unknown>> = component?.preload
+            ? [component.preload()]
+            : [];
 
-        // API Key 认证模式：预取 dashboard stats
-        if (isAPIKeyAuth) {
+        for (const { queryKey, path } of selectBootstrapPrefetches(
+            pathname,
+            isAPIKeyAuth,
+        )) {
             prefetches.push(
                 queryClient.prefetchQuery({
-                    queryKey: ['apikey', 'dashboard', 'stats'],
-                    queryFn: async () => apiClient.get('/api/v1/apikey/stats'),
+                    queryKey: [...queryKey],
+                    queryFn: async () => apiClient.get(path),
                 })
             );
-        } else {
-            // 普通用户认证模式：预取对应页面数据
-            const component = CONTENT_MAP[activeItem];
-            if (component?.preload) {
-                prefetches.push(component.preload());
-            }
-
-            switch (activeItem) {
-                case 'home': {
-                    prefetches.push(
-                        queryClient.prefetchQuery({
-                            queryKey: ['stats', 'total'],
-                            queryFn: async () => apiClient.get('/api/v1/stats/total'),
-                        })
-                    );
-                    prefetches.push(
-                        queryClient.prefetchQuery({
-                            queryKey: ['stats', 'daily'],
-                            queryFn: async () => apiClient.get('/api/v1/stats/daily'),
-                        })
-                    );
-                    prefetches.push(
-                        queryClient.prefetchQuery({
-                            queryKey: ['stats', 'hourly'],
-                            queryFn: async () => apiClient.get('/api/v1/stats/hourly'),
-                        })
-                    );
-                    prefetches.push(
-                        queryClient.prefetchQuery({
-                            queryKey: ['channels', 'list'],
-                            queryFn: async () => apiClient.get('/api/v1/channel/list'),
-                        })
-                    );
-                    break;
-                }
-                case 'site': {
-                    prefetches.push(
-                        queryClient.prefetchQuery({
-                            queryKey: ['sites', 'list'],
-                            queryFn: async () => apiClient.get('/api/v1/site/list'),
-                        })
-                    );
-                    break;
-                }
-                case 'channel': {
-                    prefetches.push(
-                        queryClient.prefetchQuery({
-                            queryKey: ['channels', 'list'],
-                            queryFn: async () => apiClient.get('/api/v1/channel/list'),
-                        })
-                    );
-                    break;
-                }
-                case 'group': {
-                    prefetches.push(
-                        queryClient.prefetchQuery({
-                            queryKey: ['groups', 'list'],
-                            queryFn: async () => apiClient.get('/api/v1/group/list'),
-                        })
-                    );
-                    prefetches.push(
-                        queryClient.prefetchQuery({
-                            queryKey: ['models', 'channel'],
-                            queryFn: async () => apiClient.get('/api/v1/model/channel'),
-                        })
-                    );
-                    break;
-                }
-                case 'model': {
-                    prefetches.push(
-                        queryClient.prefetchQuery({
-                            queryKey: ['models', 'list'],
-                            queryFn: async () => apiClient.get('/api/v1/model/list'),
-                        })
-                    );
-                    break;
-                }
-                case 'setting': {
-                    prefetches.push(
-                        queryClient.prefetchQuery({
-                            queryKey: ['apikeys', 'list'],
-                            queryFn: async () => apiClient.get('/api/v1/apikey/list'),
-                        })
-                    );
-                    break;
-                }
-                case 'apikey': {
-                    prefetches.push(
-                        queryClient.prefetchQuery({
-                            queryKey: ['apikeys', 'list'],
-                            queryFn: async () => apiClient.get('/api/v1/apikey/list'),
-                        })
-                    );
-                    break;
-                }
-                default:
-                    break;
-            }
         }
 
         // 后台静默运行，不阻塞渲染
         Promise.allSettled(prefetches).catch((e) => {
             logger.warn('bootstrap prefetch failed:', e);
         });
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [authLoading, isAuthenticated]);
+    }, [authLoading, isAuthenticated, isAPIKeyAuth, pathname, activeItem, queryClient]);
 
-    // 加载状态 — 仅等待认证和 Logo 动画，不再等待数据预取
-    const isLoading = authLoading || !logoAnimationComplete;
-
-    // 加载页面
-    if (isLoading) {
+    // 仅在真实 await 校验 token 期间显示 loader；认证就绪即渲染对应分支
+    if (authLoading) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-background">
                 <Logo size={120} animate />
