@@ -30,12 +30,12 @@ func moveRouteCandidateReferencesTx(tx *gorm.DB, sourceID, targetID int) error {
 		var conflict model.SiteModelPriceQuote
 		err := tx.Where("identity_key = ? AND id <> ?", quotes[i].IdentityKey, quotes[i].ID).
 			First(&conflict).Error
-		switch {
-		case err == nil:
+		switch err {
+		case nil:
 			if err := tx.Delete(&model.SiteModelPriceQuote{}, quotes[i].ID).Error; err != nil {
 				return err
 			}
-		case err == gorm.ErrRecordNotFound:
+		case gorm.ErrRecordNotFound:
 			if err := tx.Model(&model.SiteModelPriceQuote{}).Where("id = ?", quotes[i].ID).
 				Updates(map[string]any{
 					"route_candidate_id": targetID,

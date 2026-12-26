@@ -15,7 +15,7 @@ func migrationDialect(db *gorm.DB) string {
 	if db == nil {
 		return "sqlite"
 	}
-	return strings.ToLower(db.Dialector.Name())
+	return strings.ToLower(db.Name())
 }
 
 // textColumnDDL 带字面量默认值的字符串列 DDL。MySQL 的 TEXT/BLOB 列不能

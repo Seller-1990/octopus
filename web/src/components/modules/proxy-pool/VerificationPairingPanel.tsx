@@ -441,6 +441,7 @@ export function VerificationPairingPanel({
                     <AlertDialogFooter>
                         <AlertDialogCancel>{t('cancel')}</AlertDialogCancel>
                         <AlertDialogAction
+                            kind="merge"
                             onClick={confirmRotate}
                             disabled={rotatePairing.isPending}
                         >
@@ -466,6 +467,7 @@ export function VerificationPairingPanel({
                     <AlertDialogFooter>
                         <AlertDialogCancel>{t('cancel')}</AlertDialogCancel>
                         <AlertDialogAction
+                            kind="delete"
                             className="bg-destructive text-white hover:bg-destructive/90"
                             onClick={confirmRevoke}
                             disabled={revokePairing.isPending}

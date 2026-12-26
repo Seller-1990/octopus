@@ -105,16 +105,12 @@ func persistSyncSnapshot(ctx context.Context, accountID int, snapshot *syncSnaps
 		}
 
 		var existingGroups []model.SiteUserGroup
-		if err := tx.Where("site_account_id = ?", accountID).Find(&existingGroups).Error; err != nil {
+		if err := tx.Omit("raw_payload").Where("site_account_id = ?", accountID).Find(&existingGroups).Error; err != nil {
 			return err
 		}
 		existingGroupMap := make(map[string]model.SiteUserGroup, len(existingGroups))
 		for _, group := range existingGroups {
 			existingGroupMap[model.NormalizeSiteGroupKey(group.GroupKey)] = group
-		}
-
-		if err := tx.Where("site_account_id = ?", accountID).Delete(&model.SiteUserGroup{}).Error; err != nil {
-			return err
 		}
 
 		var existingTokens []model.SiteToken
@@ -134,7 +130,10 @@ func persistSyncSnapshot(ctx context.Context, accountID int, snapshot *syncSnaps
 
 		groupResultMap := make(map[string]siteGroupSyncResult, len(snapshot.groupResults))
 		for _, result := range snapshot.groupResults {
-			groupResultMap[model.NormalizeSiteGroupKey(result.GroupKey)] = result
+			key := model.NormalizeSiteGroupKey(result.GroupKey)
+			if _, ok := groupResultMap[key]; !ok || result.Multiplier != nil {
+				groupResultMap[key] = result
+			}
 		}
 		for i := range snapshot.groups {
 			snapshot.groups[i].SiteAccountID = accountID
@@ -160,6 +159,13 @@ func persistSyncSnapshot(ctx context.Context, accountID int, snapshot *syncSnaps
 			}
 			if result, ok := groupResultMap[snapshot.groups[i].GroupKey]; ok {
 				applyPersistedGroupSyncState(&snapshot.groups[i], existing, result, now)
+				if snapshot.groups[i].Multiplier == nil && result.Multiplier != nil {
+					multiplier := *result.Multiplier
+					snapshot.groups[i].Multiplier = &multiplier
+					if snapshot.groups[i].MultiplierKnown == nil {
+						snapshot.groups[i].MultiplierKnown = result.MultiplierKnown
+					}
+				}
 			} else if existing != nil {
 				copyPersistedGroupSyncState(&snapshot.groups[i], *existing)
 			}
@@ -168,10 +174,10 @@ func persistSyncSnapshot(ctx context.Context, accountID int, snapshot *syncSnaps
 		incomingModels := preparePersistedSyncModels(accountID, snapshot.models, existingModelMap, now)
 		finalModels := mergePersistedSiteModelsByGroup(existingModels, incomingModels, snapshot.groupResults)
 
-		if len(snapshot.groups) > 0 {
-			if err := tx.Create(&snapshot.groups).Error; err != nil {
-				return err
-			}
+		groupDiff := diffSiteGroups(existingGroupMap, snapshot.groups)
+		modelDiff := diffSiteModels(existingModelMap, finalModels)
+		if err := applySiteStorageDiff(tx, groupDiff); err != nil {
+			return err
 		}
 		if err := tx.Where("site_account_id = ?", accountID).Delete(&model.SiteToken{}).Error; err != nil {
 			return err
@@ -181,17 +187,8 @@ func persistSyncSnapshot(ctx context.Context, accountID int, snapshot *syncSnaps
 				return err
 			}
 		}
-		if len(finalModels) > 0 {
-			if err := tx.Where("site_account_id = ?", accountID).Delete(&model.SiteModel{}).Error; err != nil {
-				return err
-			}
-			if err := tx.Create(&finalModels).Error; err != nil {
-				return err
-			}
-		} else {
-			if err := tx.Where("site_account_id = ?", accountID).Delete(&model.SiteModel{}).Error; err != nil {
-				return err
-			}
+		if err := applySiteStorageDiff(tx, modelDiff); err != nil {
+			return err
 		}
 		return nil
 	})

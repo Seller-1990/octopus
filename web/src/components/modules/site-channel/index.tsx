@@ -86,7 +86,10 @@ import { SiteChannelTableView } from './TableView';
 import { UnifiedCompletionDialog } from './UnifiedCompletionDialog';
 import { HistorySummary } from './HistorySummary';
 import { useJumpStore, type JumpTarget, type PendingJump, type SiteChannelJumpTarget, isSiteChannelJumpTarget } from '@/stores/jump';
-import { useEnableSiteAccount } from '@/api/endpoints/site';
+import { useEnableSiteAccount, useSyncSiteAccount } from '@/api/endpoints/site';
+import { useQueryClient } from '@tanstack/react-query';
+import { useNavStore } from '@/components/modules/navbar';
+import { resolveGroupProjectionView } from './projection-state';
 import {
     DEFAULT_SITE_CHANNEL_PANEL_PREFERENCES,
     type SiteChannelQuickFilter,
@@ -173,6 +176,8 @@ function SiteAccountPanel({
     const disabledMutation = useUpdateSiteChannelModelDisabled();
     const resetMutation = useResetSiteChannelModelRoutes(siteId, account.account_id);
     const enableSiteAccount = useEnableSiteAccount();
+    const syncSiteAccount = useSyncSiteAccount();
+    const queryClient = useQueryClient();
 
     const translateSiteError = useCallback(
         (error: unknown, fallback: string) => translateSiteMessage(locale, getErrorMessage(error, fallback), t),
@@ -649,10 +654,32 @@ function SiteAccountPanel({
     const activeGroupLabel = activeGroup ? (activeGroup.group_name || activeGroup.group_key) : '全部分组';
     const activeGroupProjectionSuspended = activeGroup?.projection_suspended === true;
     const activeGroupPolicyBlocked = activeGroup?.policy_blocked === true;
-    const activeGroupProjectionStale = activeGroup && !activeGroupProjectionSuspended && STALE_MODEL_SYNC_STATUSES.includes(activeGroup.model_sync_status);
     const activeGroupSuspensionReason = activeGroup?.projection_suspend_reason || activeGroup?.model_sync_message || '';
     const activeGroupPolicyReason = activeGroup?.policy_block_reason || '当前分组倍率超过默认上限，策略暂时阻止投影。';
-    const activeGroupStaleReason = activeGroup?.model_sync_message || '';
+    const projectionView = resolveGroupProjectionView({
+        group: activeGroup,
+        multiplierText: formatGroupMultiplier(activeGroup?.group_multiplier, activeGroup?.multiplier_known),
+        defaultPolicyReason: t('projectionBanner.policyBlockedDescription'),
+        defaultSuspendedDescription: t('projectionBanner.suspendedDescription'),
+        defaultStaleDescription: t('projectionBanner.staleDescription'),
+    });
+    const handleProjectionPrimaryAction = () => {
+        const action = projectionView.primaryAction;
+        if (!action) return;
+        if (action.kind === 'open_policy_settings') {
+            useNavStore.getState().setActiveItem('setting');
+            return;
+        }
+        syncSiteAccount.mutate(account.account_id, {
+            onSuccess: () => {
+                toast.success(t('projectionBanner.syncSuccess'));
+                void queryClient.invalidateQueries({ queryKey: ['site-channel', 'list'] });
+            },
+            onError: (error) => {
+                toast.error(translateSiteError(error, t('projectionBanner.syncFailed')));
+            },
+        });
+    };
     const activeQuickFilterCount = panelPreferences.quickFilters.length;
     const pendingKeyGroups = useMemo(
         () => visibleGroups.filter((group) => !group.has_keys),
@@ -810,34 +837,43 @@ function SiteAccountPanel({
                         </div>
                     </div>
 
-                    {activeGroupProjectionSuspended || activeGroupPolicyBlocked ? (
-                        <div className="flex items-start gap-2 rounded-2xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                    {projectionView.titleKey ? (
+                        <div className={cn(
+                            'flex items-start gap-2 rounded-2xl border px-3 py-2 text-xs',
+                            projectionView.tone === 'danger' && 'border-destructive/25 bg-destructive/10 text-destructive',
+                            projectionView.tone === 'warning' && 'border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-200',
+                            projectionView.tone === 'neutral' && 'border-border bg-muted/40 text-foreground',
+                        )}>
                             <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                            <div className="min-w-0">
-                                {activeGroupProjectionSuspended && (
-                                    <div>
-                                        <div className="font-medium">该分组投影已由系统暂停</div>
-                                        <div className="mt-0.5 break-words text-destructive/80">
-                                            {activeGroupSuspensionReason || '该分组缺少可用 Key 或上游当前无可用模型。重新同步成功后会自动恢复投影。'}
-                                        </div>
+                            <div className="min-w-0 flex-1">
+                                <div className="font-medium">{t(projectionView.titleKey)}</div>
+                                {projectionView.description ? (
+                                    <div className={cn(
+                                        'mt-0.5 break-words',
+                                        projectionView.tone === 'danger' && 'text-destructive/80',
+                                        projectionView.tone === 'warning' && 'text-amber-800/80 dark:text-amber-100/80',
+                                        projectionView.tone === 'neutral' && 'text-muted-foreground',
+                                    )}>
+                                        {projectionView.description}
                                     </div>
-                                )}
-                                {activeGroupPolicyBlocked && (
-                                    <div className={cn(activeGroupProjectionSuspended && 'mt-2')}>
-                                        <div className="font-medium">该分组被倍率策略阻断</div>
-                                        <div className="mt-0.5 break-words text-destructive/80">{activeGroupPolicyReason} · 当前倍率 {formatGroupMultiplier(activeGroup?.group_multiplier, activeGroup?.multiplier_known)}</div>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    ) : activeGroupProjectionStale ? (
-                        <div className="flex items-start gap-2 rounded-2xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-                            <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                            <div className="min-w-0">
-                                <div className="font-medium">该分组正在沿用上次成功投影</div>
-                                <div className="mt-0.5 break-words text-amber-800/80 dark:text-amber-100/80">
-                                    {activeGroupStaleReason || '最近一次同步未能确认最新模型，当前 managed channel 保持启用。'}
-                                </div>
+                                ) : projectionView.fallbackDescriptionKey ? (
+                                    <div className="mt-0.5 text-muted-foreground">{t(projectionView.fallbackDescriptionKey)}</div>
+                                ) : null}
+                                {projectionView.primaryAction ? (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="mt-2 h-7 rounded-xl px-2.5 text-xs"
+                                        onClick={handleProjectionPrimaryAction}
+                                        disabled={projectionView.primaryAction.kind === 'sync_account' && syncSiteAccount.isPending}
+                                    >
+                                        <RefreshCw className={cn('size-3.5', projectionView.primaryAction.kind === 'sync_account' && syncSiteAccount.isPending && 'animate-spin')} />
+                                        {projectionView.primaryAction.kind === 'sync_account' && syncSiteAccount.isPending
+                                            ? t('projectionBanner.syncing')
+                                            : t(projectionView.primaryAction.labelKey)}
+                                    </Button>
+                                ) : null}
                             </div>
                         </div>
                     ) : null}
@@ -864,7 +900,7 @@ function SiteAccountPanel({
                                 activeGroupProjectionSuspended && 'border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/15',
                             )}
                             onClick={() => activeGroup && handleToggleGroupProjection(activeGroup)}
-                            disabled={!activeGroup || activeGroupProjectionSuspended || activeGroupPolicyBlocked || groupProjectionMutation.isPending}
+                            disabled={!activeGroup || !projectionView.canToggle || groupProjectionMutation.isPending}
                             title={!activeGroup ? '请先选择具体分组' : activeGroupProjectionSuspended ? `系统已暂停投影：${activeGroupSuspensionReason || '最近模型同步失败，请重新同步恢复'}` : activeGroupPolicyBlocked ? `倍率策略阻断：${activeGroupPolicyReason}` : activeGroup.projection_disabled ? '恢复生成投影渠道并显示到分组编辑' : '停止生成投影渠道并从分组编辑中移除'}
                         >
                             {activeGroupProjectionSuspended || activeGroupPolicyBlocked ? <CirclePause className="size-4" /> : <Waypoints className={cn('size-4', groupProjectionMutation.isPending && 'animate-spin')} />}

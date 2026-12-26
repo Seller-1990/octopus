@@ -384,7 +384,6 @@ func streamBackupZipJSONArray[T any](
 			}
 			break
 		}
-		afterComma = false
 		if err := reader.UnreadByte(); err != nil {
 			return fmt.Errorf("decode ZIP entry %q: %w", file.Name, err)
 		}
@@ -441,7 +440,7 @@ func streamBackupZipNDJSON[T any](
 	if err != nil {
 		return fmt.Errorf("open ZIP entry %q: %w", file.Name, err)
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 
 	scanner := bufio.NewScanner(&contextLimitReader{
 		ctx:       ctx,

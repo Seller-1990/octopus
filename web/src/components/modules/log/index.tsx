@@ -11,6 +11,7 @@ import {
     type RelayLog,
 } from '@/api/endpoints/log';
 import type { UsageAnalyticsFilters, UsageBreakdownItem } from '@/api/endpoints/log-analytics';
+import { classifyLogOutcome } from './log-outcome';
 import { LIVE_WINDOW_CLOCK_BUFFER_SECONDS, resolveLogDateRange } from '@/lib/log-range';
 import { useChannelList } from '@/api/endpoints/channel';
 import { useSiteList } from '@/api/endpoints/site';
@@ -374,6 +375,11 @@ function LogDetailList() {
 
     const displayLogs = frozenLogs ?? allLogs;
     const isFrozen = frozenLogs !== null;
+    const outcomeSummary = useMemo(() => {
+        const counts = { success: 0, client_canceled: 0, upstream_timeout: 0, upstream_failed: 0, indeterminate: 0 };
+        for (const log of displayLogs) counts[classifyLogOutcome(log)] += 1;
+        return { total: displayLogs.length, ...counts };
+    }, [displayLogs]);
 
     // 进行中区块的接管判定集合：完成条目一旦出现在 DB 列表即从区块逐出。
     const dbLogIds = useMemo(() => new Set(allLogs.map((log) => log.id)), [allLogs]);
@@ -515,6 +521,9 @@ function LogDetailList() {
     return (
         <div className="flex h-full min-h-0 flex-col gap-3">
             {freshnessRow}
+            <span className="sr-only" aria-live="polite" aria-atomic="true">
+                {t('list.resultSummary', outcomeSummary)}
+            </span>
             {headerExtras}
             {dbLogsQuery.warning ? (
                 <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">

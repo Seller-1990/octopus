@@ -77,7 +77,7 @@ func StatsSiteModelHourlyUpdate(channelID int, actualModel string, metrics model
 		}
 		siteModelHourlyCache[key] = entry
 	}
-	entry.StatsMetrics.Add(metrics)
+	entry.Add(metrics)
 	if nowSec > entry.LastRequestAt {
 		entry.LastRequestAt = nowSec
 	}
@@ -188,7 +188,7 @@ func restoreSiteModelHourlyRows(rows []model.StatsSiteModelHourly) {
 			ModelName:     row.ModelName,
 		}
 		if current, ok := siteModelHourlyCache[key]; ok {
-			current.StatsMetrics.Add(row.StatsMetrics)
+			current.Add(row.StatsMetrics)
 			if row.LastRequestAt > current.LastRequestAt {
 				current.LastRequestAt = row.LastRequestAt
 			}
@@ -268,7 +268,7 @@ func SiteChannelModelHourlyForAccounts(ctx context.Context, siteAccountIDs []int
 	add := func(r model.StatsSiteModelHourly) {
 		k := compositeKey{SiteAccountID: r.SiteAccountID, Hour: r.Hour, GroupKey: r.GroupKey, ModelName: r.ModelName}
 		if existing, ok := merged[k]; ok {
-			existing.StatsMetrics.Add(r.StatsMetrics)
+			existing.Add(r.StatsMetrics)
 			if r.LastRequestAt > existing.LastRequestAt {
 				existing.LastRequestAt = r.LastRequestAt
 			}

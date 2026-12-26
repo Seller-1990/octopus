@@ -319,7 +319,7 @@ func decodeBackupZipJSON(ctx context.Context, file *zip.File, target any) error 
 	if err != nil {
 		return fmt.Errorf("open ZIP entry %q: %w", file.Name, err)
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 	decoder := json.NewDecoder(&contextLimitReader{
 		ctx:       ctx,
 		reader:    reader,

@@ -89,7 +89,7 @@ func runMigrationsWithRecord(db *gorm.DB, migrations []Migration) error {
 
 		// 执行迁移
 		if err := m.Up(db); err != nil {
-			upsertMigrationRecord(db, m.Version, MigrationRecordStatusFailed)
+			_ = upsertMigrationRecord(db, m.Version, MigrationRecordStatusFailed)
 			statusByVersion[m.Version] = MigrationRecordStatusFailed
 			return fmt.Errorf("failed to run migration %d: %w", m.Version, err)
 		}

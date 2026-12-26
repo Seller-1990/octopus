@@ -568,7 +568,7 @@ func channelDel(id int, ctx context.Context, bypassManagedCheck bool) error {
 			channelKeyCache.Del(k.ID)
 		}
 	}
-	StatsChannelDel(id)
+	_ = StatsChannelDel(id)
 	resetBalancerStateForChannel(id)
 
 	// 刷新受影响的分组缓存

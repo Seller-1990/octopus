@@ -1,24 +1,22 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowLeftRight, Boxes, PackageSearch } from 'lucide-react';
+import { Boxes, PackageSearch } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
-import { ModelCatalog } from './Catalog';
 import { ModelDiscovery } from './Discovery';
-import { PriceComparePanel } from './PriceComparePanel';
+import { UnifiedModelTable } from './UnifiedModelTable';
 
-type ModelView = 'catalog' | 'discovery' | 'priceCompare';
+type ModelView = 'unified' | 'discovery';
 
 const VIEWS = [
-    { id: 'catalog', icon: Boxes },
+    { id: 'unified', icon: Boxes },
     { id: 'discovery', icon: PackageSearch },
-    { id: 'priceCompare', icon: ArrowLeftRight },
 ] as const;
 
 export function Model() {
     const t = useTranslations('model.workspace');
-    const [view, setView] = useState<ModelView>('catalog');
+    const [view, setView] = useState<ModelView>('unified');
 
     return (
         <div className="flex h-full min-h-0 flex-col gap-3">
@@ -79,9 +77,10 @@ export function Model() {
                 aria-labelledby={`model-tab-${view}`}
                 className="min-h-0 flex-1 overflow-hidden pb-24 md:pb-0"
             >
-                {view === 'catalog' ? <ModelCatalog /> : null}
                 {view === 'discovery' ? <ModelDiscovery /> : null}
-                {view === 'priceCompare' ? <PriceComparePanel /> : null}
+                {view === 'unified' ? (
+                    <UnifiedModelTable />
+                ) : null}
             </div>
         </div>
     );

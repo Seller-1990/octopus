@@ -245,10 +245,7 @@ func probeToolsForNewItems(ctx context.Context, items []model.GroupItem) {
 		return
 	}
 	go func() {
-		for i, item := range toProbe {
-			if i > 0 {
-				time.Sleep(5 * time.Second)
-			}
+		for _, item := range toProbe {
 			channel, err := ChannelGet(item.ChannelID, context.Background())
 			if err != nil {
 				continue

@@ -341,19 +341,22 @@ export function SettingWebDAVBackup() {
                         <AlertDialogTitle>{t('restore')}</AlertDialogTitle>
                         <AlertDialogDescription>
                             {t('restoreConfirm')}
+                            {' '}
+                            {t('restoreMergeNotice')}
                             {restoreCandidate ? ` ${restoreCandidate}` : ''}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={restoreBackup.isPending}>{t('cancel')}</AlertDialogCancel>
                         <AlertDialogAction
+                            kind="merge"
                             disabled={restoreBackup.isPending}
                             onClick={(event) => {
                                 event.preventDefault();
                                 void handleRestore();
                             }}
                         >
-                            {restoreBackup.isPending ? t('restoring') : t('restore')}
+                            {restoreBackup.isPending ? t('restoring') : t('restoreMergeAction')}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>

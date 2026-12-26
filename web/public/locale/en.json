@@ -58,7 +58,8 @@
     "apikey": "API Key",
     "setting": "Setting",
     "circuit": "Circuit",
-    "visionbridge": "Vision Bridge"
+    "visionbridge": "Vision Bridge",
+    "siteSyncBadge": "{count} sites with sync errors"
   },
   "toolbar": {
     "search": {
@@ -586,7 +587,9 @@
       "restoring": "Restoring...",
       "restoreSuccess": "Restore successful",
       "restoreFailed": "Restore failed",
-      "restoreConfirm": "Restore from this backup? Existing data will be incrementally overwritten.",
+      "restoreConfirm": "Restore from this backup? Matching records will be updated and data created after the backup will be kept.",
+      "restoreMergeNotice": "This is a merge restore: records with matching keys are updated, and data created after the backup is kept.",
+      "restoreMergeAction": "Confirm merge restore from this backup",
       "restoreResult": "Restore result",
       "restoreNoChanges": "No rows changed.",
       "reload": "Reload application",
@@ -906,11 +909,59 @@
     },
     "workspace": {
       "ariaLabel": "Model management views",
-      "catalog": "Catalog",
+      "catalog": "Models & Pricing",
       "discovery": "Discovery",
       "headers": "Header policies",
       "global-prices": "Global prices",
-      "priceCompare": "Price Compare"
+      "priceCompare": "Models & Pricing"
+    },
+    "unified": {
+      "title": "Canonical Model unified search",
+      "modelCount": "Showing {count} models",
+      "sync": "Sync catalog",
+      "syncComplete": "Catalog synced",
+      "syncResult": "Changed {canonical} canonical models and {candidates} candidates",
+      "syncFailed": "Failed to sync catalog",
+      "loadFailed": "Failed to load catalog: {message}",
+      "priceLoadFailed": "Reference prices failed to load. Comparable prices are hidden until you retry.",
+      "priceNote": "Note: collapsed reference cost is the backend per-million-token (input + output sum) USD cost, computed only over comparable quotes; pending or non-comparable quotes are excluded from the lowest price. Expand a row for input/output USD prices and multiplier status.",
+      "retry": "Retry",
+      "empty": "No models match the current filters",
+      "searchPlaceholder": "Search canonical name, alias or upstream model name",
+      "sortLabel": "Sort",
+      "sort": {
+        "bestUsdAsc": "Reference cost (per 1M tokens): low to high",
+        "name": "Model name",
+        "quoteCountDesc": "Quote count: most first"
+      },
+      "filter": {
+        "ariaLabel": "Quote availability filter",
+        "all": "All",
+        "priced": "With comparable quotes",
+        "unpriced": "No comparable quote"
+      },
+      "columns": {
+        "model": "Canonical model & aliases / upstream models",
+        "quotes": "Quotes / route candidates",
+        "bestOutput": "Lowest reference cost",
+        "range": "Reference cost range",
+        "action": "Action"
+      },
+      "badge": {
+        "unpriced": "No quotes attached",
+        "priceUnknown": "Price unknown",
+        "pendingMultiplier": "{count} not comparable"
+      },
+      "compareInline": "Inline compare",
+      "openDetail": "Open full compare & tuning",
+      "closeDetail": "Close",
+      "detailTitle": "Full compare & tuning",
+      "inline": {
+        "summary": "Effective output, min / median / max:",
+        "loading": "Loading channel quotes for this model...",
+        "loadFailed": "Failed to load channel quotes",
+        "empty": "No valid quotes for this model"
+      }
     },
     "discovery": {
       "title": "Model discovery",
@@ -1074,12 +1125,14 @@
         "websocket": "WebSocket"
       },
       "visionCapable": "Multimodal (supports image/video input, from models.dev)",
-      "capability.multimodal": "Multimodal (image/video input, from models.dev)",
-      "capability.reasoning": "Reasoning (models.dev static declaration)",
-      "capability.voice_input": "Voice input (audio input, from models.dev)",
-      "capability.voice_output": "Voice output (TTS, from models.dev)",
-      "capability.image_gen": "Image generation (from models.dev)",
-      "capability.video_gen": "Video generation (from models.dev)"
+      "capability": {
+        "multimodal": "Multimodal (image/video input, from models.dev)",
+        "reasoning": "Reasoning (models.dev static declaration)",
+        "voice_input": "Voice input (audio input, from models.dev)",
+        "voice_output": "Voice output (TTS, from models.dev)",
+        "image_gen": "Image generation (from models.dev)",
+        "video_gen": "Video generation (from models.dev)"
+      }
     },
     "pricing": {
       "title": "Effective price",
@@ -1214,10 +1267,44 @@
     }
   },
   "log": {
+    "outcomeClass": {
+      "outcomeSuccess": "Success",
+      "outcomeCancel": "Client canceled",
+      "outcomeTimeout": "Upstream timeout",
+      "outcomeFail": "Upstream failed",
+      "outcomePending": "Result pending"
+    },
+    "diagnostics": {
+      "openButton": "Diagnostics",
+      "title": "Diagnostics waterfall",
+      "close": "Close diagnostics drawer",
+      "attemptCount": "Attempts",
+      "totalTime": "Total time",
+      "firstTokenTime": "First token",
+      "waterfallTitle": "Attempt waterfall",
+      "recoveredAfterFailures": "Recovered after {count} failed internal attempts and returned success",
+      "loading": "Loading attempt details",
+      "loadFailed": "Failed to load attempt details: {message}",
+      "retry": "Retry",
+      "noAttempts": "No attempt details for this log",
+      "attemptSuccess": "Success",
+      "attemptCanceled": "Client canceled",
+      "attemptTimeout": "Timeout",
+      "attemptFailed": "Failed",
+      "attemptInactive": "Not executed",
+      "attribution": "Attribution",
+      "attributionUpstream": "Upstream",
+      "attributionClient": "Client",
+      "attributionRelay": "Relay",
+      "attributionPolicy": "Policy",
+      "evidence": "Completion evidence",
+      "message": "Full message"
+    },
     "list": {
       "noMore": "No more logs",
       "loadFailed": "Failed to load logs: {message}",
       "retry": "Retry",
+      "resultSummary": "{total} logs: {success} success, {client_canceled} client canceled, {upstream_timeout} upstream timeout, {upstream_failed} upstream failed, {indeterminate} pending",
       "streamDisconnected": "Live log connection disconnected",
       "streamTokenFailed": "Failed to get live log stream token",
       "empty": "No logs yet",
@@ -1435,7 +1522,7 @@
   },
   "channel": {
     "tabs": {
-      "site": "Site Channels",
+      "site": "Projected Channels",
       "manual": "Manual Channels"
     },
     "card": {
@@ -1651,6 +1738,22 @@
     }
   },
   "siteChannel": {
+    "projectionBanner": {
+      "suspendedTitle": "Projection for this group was suspended by the system",
+      "suspendedDescription": "This group has no usable key or the upstream has no available models. A successful resync restores projection automatically.",
+      "policyBlockedTitle": "Projection for this group is blocked by the multiplier policy",
+      "policyBlockedDescription": "The group multiplier exceeds the default cap, so the policy temporarily blocks projection.",
+      "staleTitle": "This group is still using the last successful projection",
+      "staleDescription": "The latest sync could not confirm the current models; the managed channel remains enabled.",
+      "disabledTitle": "Projection for this group is turned off manually",
+      "disabledDescription": "You turned off projection for this group. Click \"Projection\" to start generating projected channels again.",
+      "syncNow": "Resync now",
+      "syncConfirm": "Resync to confirm latest models",
+      "syncing": "Syncing...",
+      "syncSuccess": "Site account sync finished and projection status was refreshed",
+      "syncFailed": "Failed to sync site account",
+      "openPolicySettings": "Open multiplier cap settings"
+    },
     "card": {
       "statusEnabled": "Enabled",
       "statusDisabled": "Disabled",
@@ -2370,5 +2473,102 @@
     "browserDenied": "Notification permission was denied — allow it in the browser address-bar settings",
     "clear": "Clear all",
     "cleared": "Notification history cleared"
+  },
+  "siteOps": {
+    "title": "同步与异常收件箱",
+    "description": "先模拟预览变更，再确认写入；异常按类别分诊后仅重试受影响账号。",
+    "close": "关闭",
+    "refresh": "刷新",
+    "tabs": {
+      "preview": "同步预览与执行",
+      "triage": "异常收件箱"
+    },
+    "preview": {
+      "dryRunBadge": "模拟预览 · 未写入数据库",
+      "defaultScope": "默认范围：未隔离的启用账号",
+      "scopeLabel": "范围说明",
+      "loading": "正在计算模拟预览...",
+      "loadError": "预览获取失败",
+      "retryLoad": "重新预览",
+      "empty": "当前范围内没有可同步的账号",
+      "noChanges": "本次预览没有模型或倍率变更",
+      "added": "+ 新增模型",
+      "removed": "− 下线模型",
+      "changed": "~ 倍率变更",
+      "addedGroups": "新增分组",
+      "oldMultiplier": "原倍率",
+      "newMultiplier": "新倍率",
+      "errorCategory": "错误类别",
+      "accountError": "该账号预览失败，其余账号不受影响",
+      "expand": "展开变更明细",
+      "collapse": "收起变更明细",
+      "writeTitle": "写入语义",
+      "mode": {
+        "mergeTitle": "合并恢复（保留手动倍率覆盖与手动模型）",
+        "mergeDescription": "以远端分组与模型为基线补齐缺失项，保留本地手动倍率覆盖与手动添加的模型。",
+        "alignTitle": "对齐远端模型（仅作用于本次选中账号，不动其他账号）",
+        "alignDescription": "以远端模型与分组倍率对齐本次选中的账号，会覆盖这些账号上的手动倍率覆盖与手动模型；其他账号不受影响。",
+        "alignScopeWarning": "影响范围仅限本次预览选中的账号"
+      },
+      "confirmMerge": "确认合并同步 {{count}} 个账号",
+      "confirmAlign": "确认对齐远端模型 {{count}} 个账号",
+      "disabledEmpty": "没有可写入账号，无需同步",
+      "started": "已提交后台同步，正在按批次状态轮询",
+      "alreadyRunning": "已有同步正在运行，请稍候查看执行时间线",
+      "submitFailed": "提交同步失败"
+    },
+    "timeline": {
+      "title": "执行时间线",
+      "pollingNote": "按批次状态轮询",
+      "running": "同步运行中",
+      "finished": "本轮同步已完成",
+      "announcement": "本轮同步完成：成功 {{success}} / 部分成功 {{partial}} / 失败 {{failed}}",
+      "stages": {
+        "groups": "拉取分组",
+        "models": "拉取模型",
+        "quote": "报价与分组更新",
+        "projection": "刷新投影与摘要"
+      },
+      "total": "批次总数",
+      "attempted": "已尝试",
+      "success": "成功",
+      "partial": "部分成功",
+      "failed": "失败",
+      "skipped": "跳过",
+      "noBatch": "暂无本轮批次统计",
+      "retrySubset": "仅重试未成功子集",
+      "retryRefreshInbox": "请先刷新异常收件箱以获取最新失败账号",
+      "backToPreview": "返回预览"
+    },
+    "triage": {
+      "totalAffected": "总受影响账号",
+      "quarantined": "已隔离 401 账号",
+      "quarantineNote": "401 账号已自动隔离，每 6 小时验证一次，未计入常规同步分母。",
+      "omittedGroups": "另有 {{count}} 个分组未展开",
+      "empty": "当前没有待处理的同步异常",
+      "loading": "正在加载异常收件箱...",
+      "loadError": "异常收件箱加载失败",
+      "category": {
+        "unauthorized": "凭据失效 (401)",
+        "risk_control": "风控拦截 (403 / CF)",
+        "rate_limited": "限流 (429)",
+        "network_timeout": "网络 / 超时",
+        "upstream_error": "上游错误"
+      },
+      "action": {
+        "reauth_or_retry": "建议重新授权凭据后再重试",
+        "switch_proxy_or_cooldown": "建议切换代理或等待冷却后重试",
+        "respect_retry_after": "建议遵守重试等待时间后再试",
+        "retry_subset": "建议仅对失败子集发起重试",
+        "inspect_and_retry": "建议检查上游错误详情后重试"
+      },
+      "syncGroup": "仅同步这组 {{count}} 个账号",
+      "retryGroup": "直接重试这组",
+      "selectAll": "全选本组",
+      "previewSelected": "预览所选账号",
+      "noSelection": "请先勾选至少一个账号",
+      "errorDetail": "错误详情",
+      "retryAfter": "下次重试"
+    }
   }
 }

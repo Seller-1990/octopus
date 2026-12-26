@@ -16,7 +16,6 @@ import (
 const (
 	siteBalanceQuotaPerUSD = 500000.0
 	logFallbackPageSize    = 100
-	logFallbackMaxPages    = 6
 )
 
 var (
@@ -164,9 +163,11 @@ func fetchTodayIncomeFromLogs(ctx context.Context, siteRecord *model.Site, accou
 
 	var total float64
 	anyResponse := false
+	maxPages := incomeLogPageLimit(ctx, account.ID, now)
+	watermark := ""
 
 	for _, logType := range logIncomeTypes {
-		for page := 1; page <= logFallbackMaxPages; page++ {
+		for page := 1; page <= maxPages; page++ {
 			requestURL := fmt.Sprintf("%s?p=%d&page_size=%d&type=%d&token_name=&model_name=&start_timestamp=%d&end_timestamp=%d&group=",
 				baseURL, page, logFallbackPageSize, logType, startTs, endTs)
 
@@ -178,6 +179,9 @@ func fetchTodayIncomeFromLogs(ctx context.Context, siteRecord *model.Site, accou
 			anyResponse = true
 
 			items := extractLogItems(payload)
+			if page == 1 && watermark == "" && len(items) > 0 {
+				watermark = incomeLogItemWatermark(items[0])
+			}
 			for _, item := range items {
 				quotaRaw := jsonFloat(item["quota"])
 				if quotaRaw > 0 {
@@ -188,6 +192,9 @@ func fetchTodayIncomeFromLogs(ctx context.Context, siteRecord *model.Site, accou
 			}
 
 			if len(items) == 0 {
+				break
+			}
+			if incomeLogReachedWatermark(items, watermark) {
 				break
 			}
 			if totalCount, ok := extractLogTotalCount(payload); ok && page*logFallbackPageSize >= totalCount {

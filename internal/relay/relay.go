@@ -29,7 +29,6 @@ import (
 	"github.com/bestruirui/octopus/internal/utils/log"
 	"github.com/bestruirui/octopus/internal/utils/snowflake"
 	"github.com/gin-gonic/gin"
-	"github.com/tmaxmax/go-sse"
 )
 
 type streamHeartbeatWriter interface {
@@ -650,7 +649,7 @@ func (ra *relayAttempt) attempt() attemptResult {
 		// Passthrough handlers collect response at stream end via PassthroughConfig.CollectMetrics
 		ra.collectResponse()
 		span.SetUsage(ra.metrics.AttemptUsageSnapshot())
-		op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
+		_ = op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
 
 		// F18：协议有终态帧但流以 EOF 结束且终态未出现 = 上游截断。客户端
 		// 已收到部分内容无法 failover，但必须记失败（attribution upstream）：
@@ -764,7 +763,7 @@ func (ra *relayAttempt) attempt() attemptResult {
 			ra.collectResponse()
 		}
 		span.SetUsage(ra.metrics.AttemptUsageSnapshot())
-		op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
+		_ = op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
 		outcome := requestOutcomeForTerminalEvent(terminalEvent)
 		span.EndDetailed(
 			dbmodel.AttemptSuccess,
@@ -798,7 +797,7 @@ func (ra *relayAttempt) attempt() attemptResult {
 			ra.collectResponse()
 		}
 		span.SetUsage(ra.metrics.AttemptUsageSnapshot())
-		op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
+		_ = op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
 		span.EndDetailed(
 			dbmodel.AttemptCanceled,
 			statusCode,
@@ -1107,7 +1106,7 @@ func (ra *relayAttempt) forwardViaWS(ctx context.Context) (int, error) {
 		return reader.StatusCode(), err
 	}
 
-	reader.Close()
+	_ = reader.Close()
 	wsUpstreamPool.RecordWSSuccess(ra.channel.ID)
 	ra.recordSuccessfulWSAffinity(pc)
 	return 200, nil
@@ -1173,7 +1172,7 @@ func (ra *relayAttempt) retryViaFreshUpstreamWS(ctx context.Context, reqBody []b
 	}
 	log.Debugf("fresh upstream WS redial succeeded (channel=%s, key=%d, previous_response_id=%s)",
 		ra.channel.Name, ra.usedKey.ID, currentPreviousResponseID(ra.internalRequest))
-	reader.Close()
+	_ = reader.Close()
 	wsUpstreamPool.RecordWSSuccess(ra.channel.ID)
 	ra.recordSuccessfulWSAffinity(redialed)
 	return http.StatusOK, nil, true
@@ -1320,7 +1319,7 @@ func (ra *relayAttempt) forwardViaHTTPPassthrough(ctx context.Context, pt model.
 	if err != nil {
 		return 0, fmt.Errorf("failed to send request: %w", err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 
 	// Check status
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -1357,6 +1356,11 @@ func (ra *relayAttempt) handleResponsePassthrough(ctx context.Context, response 
 	if err != nil {
 		return fmt.Errorf("failed to read response body: %w", err)
 	}
+	// 直通路径也必须在写给客户端之前拒绝空壳响应，否则客户端收到 200 {} 后本次请求直接失败、不再换渠道。
+	// 用原始 JSON 探针判断，兼容原生 data 数组（embeddings）与 output/content（Responses/Anthropic）等非 Chat 字段。
+	if isEmptyRawNonStreamBody(body) {
+		return errEmptyUpstreamResponse
+	}
 
 	contentType := response.Header.Get("Content-Type")
 	if contentType == "" {
@@ -1371,7 +1375,7 @@ func (ra *relayAttempt) handleResponsePassthrough(ctx context.Context, response 
 		Body:       io.NopCloser(bytes.NewReader(body)),
 	}
 	if internalResponse, err := ra.outAdapter.TransformResponse(ctx, sidecarResp); err == nil && internalResponse != nil {
-		ra.inAdapter.TransformResponse(ctx, internalResponse)
+		_, _ = ra.inAdapter.TransformResponse(ctx, internalResponse)
 		if cfg.CollectMetrics {
 			ra.collectResponse()
 		}
@@ -1410,7 +1414,7 @@ func (ra *relayAttempt) forwardViaHTTPStandard(ctx context.Context) (int, error)
 	if err != nil {
 		return 0, fmt.Errorf("failed to send request: %w", err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 
 	// 检查响应状态
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -1460,7 +1464,7 @@ func readOutboundRequestBody(req *http.Request) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer bodyReader.Close()
+		defer func() { _ = bodyReader.Close() }()
 		return io.ReadAll(bodyReader)
 	}
 	body, err := io.ReadAll(req.Body)
@@ -1755,8 +1759,9 @@ func (ra *relayAttempt) handleStreamResponsePassthroughV2(ctx context.Context, r
 		firstTokenTimeout = time.Duration(ra.firstTokenTimeOutSec) * time.Second
 	}
 
-	// Buffer for raw stream (for metrics collection)
-	var rawStreamBuf bytes.Buffer
+	// 增量旁路指标观察器：每收到一个上游块并写给客户端后顺带按 SSE 行解析喂给 adapter，
+	// 不再在内存里攒整条流，结束时也无需全量回放重跑 Transformer 链。
+	metricsObserver := newPassthroughMetricsObserver(ra)
 
 	// Create StreamProcessor
 	processor := stream.NewStreamProcessor(stream.StreamConfig{
@@ -1767,30 +1772,13 @@ func (ra *relayAttempt) handleStreamResponsePassthroughV2(ctx context.Context, r
 		FirstTokenTimeout: firstTokenTimeout,
 		InactivityTimeout: streamInactivityTimeout(),
 		HeartbeatInterval: streamHeartbeatInterval(),
-		BufferRawStream:   true,
+		BufferRawStream:   false,
+		Observe:           metricsObserver.observe,
 		TerminalEvents:    cfg.TerminalEvents,
 		MaxEventSize:      maxSSEEventSize,
 		OnFirstToken: func() {
 			ra.metrics.SetFirstTokenTime(time.Now())
 			ra.stopFirstTokenTimer()
-		},
-		OnFinish: func(ctx context.Context, rawStream []byte) error {
-			if len(rawStream) == 0 {
-				return stream.ErrEmptyUpstreamStream
-			}
-			// Copy to buffer for metrics collection
-			rawStreamBuf.Write(rawStream)
-
-			// Collect passthrough metrics
-			ra.collectPassthroughMetrics(ctx, rawStream)
-
-			// Collect response if configured
-			if cfg.CollectMetrics {
-				ra.collectResponse()
-			}
-
-			log.Debugf("passthrough stream end")
-			return nil
 		},
 	})
 
@@ -1816,57 +1804,14 @@ func (ra *relayAttempt) handleStreamResponsePassthroughV2(ctx context.Context, r
 		}
 	}
 
-	// On disconnect with partial data, still try to collect metrics
-	if err != nil && errors.Is(err, context.Canceled) && rawStreamBuf.Len() > 0 {
-		ra.collectPassthroughMetrics(context.Background(), rawStreamBuf.Bytes())
-		if cfg.CollectMetrics {
-			ra.collectResponse()
-		}
+	// 边流边采集的 adapter 状态已就绪：此处只需刷新 EOF 尾部无空行终止的残帧，再采集响应指标。
+	// collectResponse 内部有幂等 CAS，断连/正常结束/部分读错路径外层均只生效一次。
+	metricsObserver.finish(context.WithoutCancel(ctx))
+	if processor.PayloadWritten() && cfg.CollectMetrics {
+		ra.collectResponse()
 	}
 
 	return err
-}
-
-// collectPassthroughMetrics parses raw SSE stream for metrics aggregation without mutating response.
-func (ra *relayAttempt) collectPassthroughMetrics(ctx context.Context, rawStream []byte) {
-	if len(rawStream) == 0 {
-		return
-	}
-	// 一次 attempt 只采集一次：StreamProcessor 断连路径会经 OnFinish 采集，
-	// relay 的断连分支不应把同一份 rawStreamBuf 再喂给聚合器（会导致日志正文/
-	// tool call 参数重复拼接）。幂等开关防止两条路径都触发时重复采集。
-	if !ra.passthroughMetricsCollected.CompareAndSwap(false, true) {
-		return
-	}
-
-	// Try stream event adapter first (preferred)
-	outEventAdapter, outOk := ra.outAdapter.(model.OutboundStreamEventTransformer)
-	inEventAdapter, inOk := ra.inAdapter.(model.InboundStreamEventTransformer)
-	if outOk && inOk {
-		readCfg := &sse.ReadConfig{MaxEventSize: maxSSEEventSize}
-		for ev, err := range sse.Read(bytes.NewReader(rawStream), readCfg) {
-			if err != nil {
-				log.Debugf("passthrough metrics parse skipped: %v", err)
-				return
-			}
-			if events, terr := outEventAdapter.TransformStreamEvent(ctx, []byte(ev.Data)); terr == nil && len(events) > 0 {
-				_, _ = inEventAdapter.TransformStreamEvents(ctx, events)
-			}
-		}
-		return
-	}
-
-	// Fallback to traditional stream transformer
-	readCfg := &sse.ReadConfig{MaxEventSize: maxSSEEventSize}
-	for ev, err := range sse.Read(bytes.NewReader(rawStream), readCfg) {
-		if err != nil {
-			log.Debugf("passthrough metrics parse skipped: %v", err)
-			return
-		}
-		if chunk, terr := ra.outAdapter.TransformStream(ctx, []byte(ev.Data)); terr == nil && chunk != nil {
-			_, _ = ra.inAdapter.TransformStream(ctx, chunk)
-		}
-	}
 }
 
 // transformStreamData 转换流式数据
@@ -1970,6 +1915,10 @@ func (ra *relayAttempt) handleResponse(ctx context.Context, response *http.Respo
 		log.Warnf("failed to transform response: %v", err)
 		return fmt.Errorf("failed to transform outbound response: %w", err)
 	}
+	// 上游 200 但没有任何内容（如 {} 或不认识的结构）：算失败以便重试/换渠道（对齐上游 64cf6ea2，额外豁免 Responses RawResponsesOutputItems）。
+	if isEmptyUpstreamResponsePayload(internalResponse) {
+		return errEmptyUpstreamResponse
+	}
 
 	inResponse, err := ra.inAdapter.TransformResponse(ctx, internalResponse)
 	if err != nil {
@@ -1980,6 +1929,55 @@ func (ra *relayAttempt) handleResponse(ctx context.Context, response *http.Respo
 
 	ra.c.Data(http.StatusOK, "application/json", inResponse)
 	return nil
+}
+
+func isEmptyUpstreamResponsePayload(internalResponse *model.InternalLLMResponse) bool {
+	if internalResponse == nil {
+		return true
+	}
+	if internalResponse.Error != nil {
+		return false
+	}
+	return len(internalResponse.Choices) == 0 &&
+		len(internalResponse.EmbeddingData) == 0 &&
+		len(internalResponse.RawResponsesOutputItems) == 0
+}
+
+func isEmptyRawNonStreamBody(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return true
+	}
+	var probe struct {
+		Choices json.RawMessage `json:"choices"`
+		Data    json.RawMessage `json:"data"`
+		Output  json.RawMessage `json:"output"`
+		Content json.RawMessage `json:"content"`
+		Error   json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(trimmed, &probe); err != nil {
+		// 非 JSON 对象的非空响应保持既有直通语义，避免误伤特殊上游格式。
+		return false
+	}
+	if rawPayloadFieldNonEmpty(probe.Error) {
+		return false
+	}
+	return !rawPayloadFieldNonEmpty(probe.Choices) &&
+		!rawPayloadFieldNonEmpty(probe.Data) &&
+		!rawPayloadFieldNonEmpty(probe.Output) &&
+		!rawPayloadFieldNonEmpty(probe.Content)
+}
+
+func rawPayloadFieldNonEmpty(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return false
+	}
+	switch string(trimmed) {
+	case "null", "[]", "{}", `""`:
+		return false
+	}
+	return true
 }
 
 func (ra *relayAttempt) markProtocolFailure(stage dbmodel.ProtocolFailureStage) {

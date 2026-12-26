@@ -38,6 +38,65 @@ type siteBatchAccount struct {
 	account *model.SiteAccount
 }
 
+type SiteBatchAccountInfo struct {
+	AccountID   int
+	SiteID      int
+	Platform    model.SitePlatform
+	Host        string
+	SiteName    string
+	AccountName string
+	Quarantined bool
+}
+
+func SiteBatchAccountInfos(ctx context.Context, accountIDs []int) []SiteBatchAccountInfo {
+	items := make([]SiteBatchAccountInfo, 0, len(accountIDs))
+	for _, accountID := range accountIDs {
+		siteRecord, account, err := loadSiteAccount(ctx, accountID)
+		if err != nil || siteRecord == nil || account == nil || !siteRecord.Enabled || !account.Enabled {
+			continue
+		}
+		items = append(items, SiteBatchAccountInfo{
+			AccountID:   account.ID,
+			SiteID:      siteRecord.ID,
+			Platform:    siteRecord.Platform,
+			Host:        siteHostKey(siteRecord.BaseURL),
+			SiteName:    siteRecord.Name,
+			AccountName: account.Name,
+			Quarantined: isAccountAuthQuarantined(account, time.Now()),
+		})
+	}
+	return items
+}
+
+func SiteBatchEligibleAccountInfos(ctx context.Context) []SiteBatchAccountInfo {
+	sites, err := op.SiteList(ctx)
+	if err != nil {
+		return nil
+	}
+	ids := make([]int, 0)
+	for siteIndex := range sites {
+		if !sites[siteIndex].Enabled {
+			continue
+		}
+		for accountIndex := range sites[siteIndex].Accounts {
+			account := &sites[siteIndex].Accounts[accountIndex]
+			if account.Enabled && account.AutoSync {
+				ids = append(ids, account.ID)
+			}
+		}
+	}
+	return SiteBatchAccountInfos(ctx, ids)
+}
+
+func SyncAccountInternal(ctx context.Context, accountID int, fullCatalogSync bool) (*model.SiteSyncResult, error) {
+	return syncAccountInternal(ctx, accountID, fullCatalogSync)
+}
+
+func RunCatalogSync(ctx context.Context) error {
+	_, err := op.CatalogSync(ctx)
+	return err
+}
+
 func SyncAccount(ctx context.Context, accountID int) (*model.SiteSyncResult, error) {
 	return syncAccountInternal(ctx, accountID, true)
 }
@@ -52,7 +111,12 @@ func syncAccountInternal(ctx context.Context, accountID int, fullCatalogSync boo
 		return nil, sanitizeSiteError(err)
 	}
 
-	snapshot, syncErr := syncAccountStateWithRecovery(ctx, siteRecord, account)
+	roundCtx, endRound := startSiteModelFetchRound(ctx)
+	defer endRound()
+	snapshot, syncErr := syncAccountStateWithRecovery(roundCtx, siteRecord, account)
+	if syncErr != nil {
+		recordSiteSyncFailureState(ctx, siteRecord, account, syncErr)
+	}
 	if snapshot == nil && syncErr != nil {
 		message := sanitizeSiteStatusMessage(syncErr)
 		publishSyncFailedNotify(siteRecord, account, message)
@@ -104,6 +168,9 @@ func syncAccountInternal(ctx context.Context, accountID int, fullCatalogSync boo
 		_, catalogErr = op.CatalogSync(ctx)
 	}
 
+	if syncErr == nil {
+		clearSiteSyncFailureState(ctx, siteRecord, account)
+	}
 	if catalogErr == nil {
 		pricingAccount := *account
 		pricingAccount.ProxyMode = snapshot.proxyMode

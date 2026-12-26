@@ -141,7 +141,7 @@ func doRequest(url string, useProxy bool) ([]byte, error) {
 		log.Debugf("request failed: %v", err)
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
@@ -194,7 +194,9 @@ func unzip(data []byte, dest string) error {
 
 		info := f.FileInfo()
 		if info.IsDir() {
-			os.MkdirAll(fpath, os.ModePerm)
+			if err := os.MkdirAll(fpath, os.ModePerm); err != nil {
+				return fmt.Errorf("create directory %s: %w", fpath, err)
+			}
 			continue
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
@@ -226,14 +228,14 @@ func extractFile(f *zip.File, fpath string) error {
 			return err
 		}
 	}
-	defer outFile.Close()
+	defer func() { _ = outFile.Close() }()
 
 	rc, err := f.Open()
 	if err != nil {
 		log.Debugf("open file failed: %v", err)
 		return err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 
 	if _, err = io.Copy(outFile, rc); err != nil {
 		log.Debugf("copy failed: %v", err)

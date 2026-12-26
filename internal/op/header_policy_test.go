@@ -105,7 +105,7 @@ func TestHeaderPolicyResolverFailureUsesProtectedFailClosedFallback(t *testing.T
 	if err := dbpkg.GetDB().Callback().Query().Before("gorm:query").
 		Register(callbackName, func(tx *gorm.DB) {
 			if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "HeaderPolicy" {
-				tx.AddError(errors.New("policy database unavailable"))
+				_ = tx.AddError(errors.New("policy database unavailable"))
 			}
 		}); err != nil {
 		t.Fatalf("register query callback: %v", err)

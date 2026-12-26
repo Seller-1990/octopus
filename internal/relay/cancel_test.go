@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 )
 
 func TestIsClientCancellationMatchesWrappedRequestErrors(t *testing.T) {
@@ -13,8 +14,24 @@ func TestIsClientCancellationMatchesWrappedRequestErrors(t *testing.T) {
 	if !isClientCancellation(ctx, fmt.Errorf("failed to send request: %w", context.Canceled)) {
 		t.Fatalf("expected wrapped context.Canceled to be treated as client cancellation")
 	}
-	if !isClientCancellation(ctx, fmt.Errorf("failed to send request: %w", context.DeadlineExceeded)) {
-		t.Fatalf("expected wrapped context.DeadlineExceeded to be treated as client cancellation")
+}
+
+// TestIsClientCancellationIgnoresUpstreamTimeouts 回归上游 #153（dff29952）：
+// 上游拨号/读超时包装 DeadlineExceeded 时，只要请求自身 ctx 未到期，就必须继续换渠道。
+func TestIsClientCancellationIgnoresUpstreamTimeouts(t *testing.T) {
+	dialTimeoutErr := fmt.Errorf("dial tcp 10.255.255.1:443: i/o timeout: %w", context.DeadlineExceeded)
+	if isClientCancellation(context.Background(), dialTimeoutErr) {
+		t.Fatalf("expected upstream dial timeout with live request ctx to NOT be treated as client cancellation")
+	}
+
+	expiredCtx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer cancel()
+	<-expiredCtx.Done()
+	if !isClientCancellation(expiredCtx, fmt.Errorf("failed to send request: %w", expiredCtx.Err())) {
+		t.Fatalf("expected expired request context to be treated as client cancellation")
+	}
+	if !isClientCancellation(context.Background(), context.Canceled) {
+		t.Fatalf("expected explicit context.Canceled to be treated as client cancellation")
 	}
 }
 

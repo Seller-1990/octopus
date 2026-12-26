@@ -102,6 +102,9 @@ func TestSettingIntervalSpecsMapStatsToRegisteredTask(t *testing.T) {
 
 func resetSchedulerForTest(t *testing.T) {
 	t.Helper()
+	if !drainInFlightTasks(time.Second) {
+		t.Errorf("in-flight task fn still running before resetting scheduler globals")
+	}
 	tasksMu.Lock()
 	entries := make([]*taskEntry, 0, len(tasks))
 	for _, entry := range tasks {
@@ -110,6 +113,12 @@ func resetSchedulerForTest(t *testing.T) {
 	tasks = make(map[string]*taskEntry)
 	schedulerStarted.Store(false)
 	tasksMu.Unlock()
+
+	inFlightMu.Lock()
+	inFlightStopping = false
+	inFlightMu.Unlock()
+	tasksStopped.Store(false)
+	stopAllOnce = sync.Once{}
 
 	for _, entry := range entries {
 		entry.stopOnce.Do(func() {
@@ -135,6 +144,11 @@ func resetSchedulerForTest(t *testing.T) {
 				close(entry.stopCh)
 			})
 		}
+		inFlightMu.Lock()
+		inFlightStopping = false
+		inFlightMu.Unlock()
+		tasksStopped.Store(false)
+		stopAllOnce = sync.Once{}
 	})
 }
 

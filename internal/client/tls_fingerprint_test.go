@@ -40,7 +40,7 @@ func TestFingerprintedClientsRejectUntrustedTLS(t *testing.T) {
 			defer cancel()
 			response, err := DoFingerprintedRequestContext(ctx, fingerprinted, http.MethodGet, upstream.URL, nil, map[string]string{"Authorization": "Bearer test-only"})
 			if response != nil {
-				response.Body.Close()
+				_ = response.Body.Close()
 			}
 			var untrusted x509.UnknownAuthorityError
 			if !errors.As(err, &untrusted) {
@@ -52,7 +52,7 @@ func TestFingerprintedClientsRejectUntrustedTLS(t *testing.T) {
 			}
 			response, err = adapted.Get(upstream.URL)
 			if response != nil {
-				response.Body.Close()
+				_ = response.Body.Close()
 			}
 			if !errors.As(err, &untrusted) {
 				t.Errorf("adapted client must reject untrusted certificate, got %v", err)
@@ -88,14 +88,14 @@ func TestFingerprintedClientsVerifyTrustedTLS(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s trusted certificate rejected: %v", fingerprint, err)
 			}
-			response.Body.Close()
+			_ = response.Body.Close()
 			if response.StatusCode != http.StatusOK {
 				t.Fatalf("unexpected response: %d", response.StatusCode)
 			}
 			wrongHostURL := strings.Replace(upstreamURL, "127.0.0.1", "localhost", 1)
 			response, err = DoFingerprintedRequestContext(ctx, fingerprinted, http.MethodGet, wrongHostURL, nil, nil)
 			if response != nil {
-				response.Body.Close()
+				_ = response.Body.Close()
 			}
 			var hostnameError x509.HostnameError
 			if !errors.As(err, &hostnameError) {

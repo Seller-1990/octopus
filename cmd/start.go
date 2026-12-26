@@ -32,7 +32,7 @@ var startCmd = &cobra.Command{
 	Short: "Start " + conf.APP_NAME,
 	PreRun: func(cmd *cobra.Command, args []string) {
 		conf.PrintBanner()
-		conf.Load(cfgFile)
+		_ = conf.Load(cfgFile)
 		log.Configure(log.Config{
 			Level:           conf.AppConfig.Log.Level,
 			Format:          conf.AppConfig.Log.Format,

@@ -86,7 +86,7 @@ func analyzeWithModel(ctx context.Context, cfg Config, modelName string, refs []
 	if err != nil {
 		return "", fmt.Errorf("vlm request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, vlmErrorBodyLimit))
 		return "", fmt.Errorf("vlm upstream error: %d: %s", resp.StatusCode, string(body))

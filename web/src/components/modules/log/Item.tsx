@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     AlertCircle,
     ArrowDown,
@@ -15,6 +15,7 @@ import {
     Clock,
     Coins,
     DollarSign,
+    Activity,
     FileCheck2,
     Flag,
     Gauge,
@@ -78,6 +79,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/animate-ui/components/animate/tooltip';
 import { toast } from '@/components/common/Toast';
 import { useUpdateSiteChannelModelDisabled } from '@/api/endpoints/site-channel';
+import { DiagnosticsDrawer } from './DiagnosticsDrawer';
+import { classifyLogOutcome, type LogOutcomeClass } from './log-outcome';
 
 export type LogSiteActionTarget = ApiLogSiteActionTarget;
 export type LogSiteActionTargets = ApiLogSiteActionTargets;
@@ -294,52 +297,97 @@ function resolveRequestOutcome(log: RelayLog): RequestOutcome {
     return 'indeterminate';
 }
 
-function getRequestOutcomeMeta(outcome: RequestOutcome, t: ReturnType<typeof useTranslations<'log.card'>>) {
-    switch (outcome) {
-        case 'success':
+const OUTCOME_CLASS_LABEL_KEY: Record<LogOutcomeClass, string> = {
+    success: 'outcomeSuccess',
+    client_canceled: 'outcomeCancel',
+    upstream_timeout: 'outcomeTimeout',
+    upstream_failed: 'outcomeFail',
+    indeterminate: 'outcomePending',
+};
+
+const OUTCOME_CLASS_STYLE: Record<LogOutcomeClass, { badge: string; panel: string; text: string; border: string }> = {
+    success: {
+        badge: 'outcome-badge-success',
+        panel: 'border-border/50 bg-secondary/30',
+        text: 'text-muted-foreground',
+        border: 'border-border',
+    },
+    client_canceled: {
+        badge: 'outcome-badge-cancel',
+        panel: 'outcome-soft-cancel',
+        text: 'text-outcome-cancel-fg',
+        border: 'border-border',
+    },
+    upstream_timeout: {
+        badge: 'outcome-badge-timeout',
+        panel: 'outcome-soft-timeout',
+        text: 'text-outcome-timeout-fg',
+        border: 'border-outcome-timeout-fg/40',
+    },
+    upstream_failed: {
+        badge: 'outcome-badge-fail',
+        panel: 'outcome-soft-fail',
+        text: 'text-outcome-fail-fg',
+        border: 'border-outcome-fail-fg/40',
+    },
+    indeterminate: {
+        badge: 'outcome-badge-pending',
+        panel: 'outcome-soft-pending',
+        text: 'text-outcome-pending-fg',
+        border: 'border-outcome-pending-fg/40',
+    },
+};
+
+function getRequestOutcomeMeta(outcomeClass: LogOutcomeClass, t: ReturnType<typeof useTranslations<'log.outcomeClass'>>) {
+    const style = OUTCOME_CLASS_STYLE[outcomeClass];
+    switch (outcomeClass) {
+        case 'success': {
             return {
-                label: t('success'),
+                label: t(OUTCOME_CLASS_LABEL_KEY[outcomeClass]),
                 icon: CheckCircle2,
-                badgeClassName: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-                cardBorderClassName: 'border-border',
-                panelClassName: 'border-border/50 bg-secondary/30',
+                badgeClassName: style.badge,
+                cardBorderClassName: style.border,
+                panelClassName: style.panel,
                 panelHoverClassName: 'hover:bg-muted/50',
-                panelTextClassName: 'text-secondary-foreground',
-                evidenceTextClassName: 'text-muted-foreground',
+                panelTextClassName: style.text,
+                evidenceTextClassName: style.text,
             };
-        case 'client_canceled':
+        }
+        case 'client_canceled': {
             return {
-                label: t('clientCanceled'),
+                label: t(OUTCOME_CLASS_LABEL_KEY[outcomeClass]),
                 icon: CircleOff,
-                badgeClassName: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
-                cardBorderClassName: 'border-amber-500/40',
-                panelClassName: 'border-amber-500/25 bg-amber-500/5',
-                panelHoverClassName: 'hover:bg-amber-500/10',
-                panelTextClassName: 'text-amber-700 dark:text-amber-300',
-                evidenceTextClassName: 'text-amber-700 dark:text-amber-300',
+                badgeClassName: style.badge,
+                cardBorderClassName: style.border,
+                panelClassName: style.panel,
+                panelHoverClassName: 'hover:bg-muted/50',
+                panelTextClassName: style.text,
+                evidenceTextClassName: style.text,
             };
-        case 'indeterminate':
+        }
+        case 'indeterminate': {
             return {
-                label: t('indeterminate'),
+                label: t(OUTCOME_CLASS_LABEL_KEY[outcomeClass]),
                 icon: CircleHelp,
-                badgeClassName: 'bg-slate-500/10 text-slate-700 dark:text-slate-300',
-                cardBorderClassName: 'border-slate-500/40',
-                panelClassName: 'border-slate-500/25 bg-slate-500/5',
-                panelHoverClassName: 'hover:bg-slate-500/10',
-                panelTextClassName: 'text-slate-700 dark:text-slate-300',
-                evidenceTextClassName: 'text-slate-700 dark:text-slate-300',
+                badgeClassName: style.badge,
+                cardBorderClassName: style.border,
+                panelClassName: style.panel,
+                panelHoverClassName: 'hover:bg-muted/50',
+                panelTextClassName: style.text,
+                evidenceTextClassName: style.text,
             };
-        case 'failed':
+        }
+        case 'upstream_timeout':
         default:
             return {
-                label: t('failed'),
+                label: t(OUTCOME_CLASS_LABEL_KEY[outcomeClass]),
                 icon: AlertCircle,
-                badgeClassName: 'bg-destructive/15 text-destructive',
-                cardBorderClassName: 'border-destructive/40',
-                panelClassName: 'border-destructive/20 bg-destructive/5',
-                panelHoverClassName: 'hover:bg-destructive/10',
-                panelTextClassName: 'text-destructive',
-                evidenceTextClassName: 'text-destructive',
+                badgeClassName: style.badge,
+                cardBorderClassName: style.border,
+                panelClassName: style.panel,
+                panelHoverClassName: 'hover:bg-muted/50',
+                panelTextClassName: style.text,
+                evidenceTextClassName: style.text,
             };
     }
 }
@@ -356,9 +404,9 @@ function getAttemptStatusMeta(status: AttemptStatus, t: ReturnType<typeof useTra
         case 'client_canceled':
             return {
                 label: t('clientCanceled'),
-                badgeClassName: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-                containerClassName: 'bg-amber-500/5 border-amber-500/20 hover:bg-amber-500/10',
-                messageClassName: 'text-amber-700 dark:text-amber-300 border-amber-500/30',
+                badgeClassName: 'outcome-badge-cancel',
+                containerClassName: 'outcome-soft-cancel hover:bg-muted/60',
+                messageClassName: 'text-outcome-cancel-fg',
             };
         case 'skipped':
             return {
@@ -408,8 +456,8 @@ function MetadataBadge({ icon: Icon, label, value, compact }: MetadataBadgeProps
 
 function LogMetadataBadges({ log, compact = false }: { log: RelayLog; compact?: boolean }) {
     const t = useTranslations('log.card');
-    const outcome = resolveRequestOutcome(log);
-    const outcomeMeta = getRequestOutcomeMeta(outcome, t);
+    const tOutcome = useTranslations('log.outcomeClass');
+    const outcomeMeta = getRequestOutcomeMeta(classifyLogOutcome(log), tOutcome);
     const OutcomeIcon = outcomeMeta.icon;
     const protocolPath = log.inbound_protocol && log.outbound_protocol
         ? log.inbound_protocol === log.outbound_protocol
@@ -787,8 +835,11 @@ function AttemptDisableButton({
 
 export function LogCard({ log, siteTargets }: { log: RelayLog; siteTargets: LogSiteActionTargets | null }) {
     const t = useTranslations('log.card');
+    const tOutcome = useTranslations('log.outcomeClass');
+    const tDiagnostics = useTranslations('log.diagnostics');
     const outcome = resolveRequestOutcome(log);
-    const outcomeMeta = getRequestOutcomeMeta(outcome, t);
+    const outcomeClass = classifyLogOutcome(log);
+    const outcomeMeta = getRequestOutcomeMeta(outcomeClass, tOutcome);
     const displayActualModelName = useMemo(
         () => log.actual_model_name?.trim() || log.request_model_name?.trim() || '',
         [log.actual_model_name, log.request_model_name],
@@ -817,6 +868,8 @@ export function LogCard({ log, siteTargets }: { log: RelayLog; siteTargets: LogS
     const [detailLog, setDetailLog] = useState<RelayLog | null>(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailRequestID, setDetailRequestID] = useState(0);
+    const [drawerOpen, setDrawerOpen] = useState(false);
+    const diagnosticsTriggerRef = useRef<HTMLButtonElement | null>(null);
 
     const attemptTargets = siteTargets?.attempt_targets ?? [];
     const legacyErrorTarget = siteTargets?.legacy_error_target ?? null;
@@ -831,6 +884,7 @@ export function LogCard({ log, siteTargets }: { log: RelayLog; siteTargets: LogS
     const diagnosticIcon = hasAttempts ? RotateCw : outcomeMeta.icon;
     const DiagnosticIcon = diagnosticIcon;
     const displayLog = detailLog ?? log;
+    const handleCloseDrawer = useCallback(() => setDrawerOpen(false), []);
 
     useEffect(() => {
         if (detailRequestID === 0 || detailLog) return;
@@ -908,6 +962,13 @@ export function LogCard({ log, siteTargets }: { log: RelayLog; siteTargets: LogS
 
     return (
         <TooltipProvider>
+            {drawerOpen ? (
+                <DiagnosticsDrawer
+                    log={log}
+                    triggerRef={diagnosticsTriggerRef}
+                    onClose={handleCloseDrawer}
+                />
+            ) : null}
             <MorphingDialog>
                 <MorphingDialogTrigger
                     onClick={() => {
@@ -967,6 +1028,19 @@ export function LogCard({ log, siteTargets }: { log: RelayLog; siteTargets: LogS
                                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                                     <LogMetadataBadges log={log} compact />
                                     <WSModeBadge log={log} />
+                                    <button
+                                        ref={diagnosticsTriggerRef}
+                                        type="button"
+                                        onClick={(event) => {
+                                            event.stopPropagation();
+                                            setDrawerOpen(true);
+                                        }}
+                                        aria-label={tDiagnostics('openButton')}
+                                        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border bg-muted/50 px-2 text-[10px] font-medium text-foreground hover:bg-muted"
+                                    >
+                                        <Activity className="size-3 shrink-0" aria-hidden="true" />
+                                        {tDiagnostics('openButton')}
+                                    </button>
                                 </div>
                             </div>
                             <div className="grid grid-cols-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs tabular-nums text-muted-foreground">
@@ -1348,6 +1422,7 @@ export function LogCard({ log, siteTargets }: { log: RelayLog; siteTargets: LogS
                         <AlertDialogFooter>
                             <AlertDialogCancel disabled={disableMutation.isPending}>取消</AlertDialogCancel>
                             <AlertDialogAction
+                                kind="delete"
                                 onClick={confirmDisableModel}
                                 disabled={disableMutation.isPending}
                                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"

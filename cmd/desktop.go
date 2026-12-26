@@ -68,7 +68,7 @@ var desktopCmd = &cobra.Command{
 			os.Exit(1)
 		}
 		configPath := ensureDesktopConfig(dir)
-		conf.Load(configPath)
+		_ = conf.Load(configPath)
 		log.Configure(log.Config{
 			Level:           conf.AppConfig.Log.Level,
 			Format:          conf.AppConfig.Log.Format,

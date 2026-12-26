@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/conf"
 	"github.com/bestruirui/octopus/internal/utils/log"
@@ -24,6 +25,10 @@ import (
 var (
 	updateMu   sync.Mutex
 	restarting atomic.Bool
+	tmpNonce   atomic.Uint64
+
+	applyBinary = defaultApplyBinary
+	restartApp  = func(execPath string) { go restartExecutable(execPath) }
 )
 
 func UpdateCore() error {
@@ -79,6 +84,7 @@ func UpdateCore() error {
 	// Determine target path based on environment
 	var targetDir string
 	var updatedBinPath string
+	var execPath, backupPath string
 
 	if InContainer() {
 		targetDir = ContainerDataDir()
@@ -87,13 +93,9 @@ func UpdateCore() error {
 			return fmt.Errorf("create data dir: %w", err)
 		}
 		updatedBinPath = filepath.Join(targetDir, "octopus-updated")
-		if err := os.Remove(updatedBinPath); err != nil && !os.IsNotExist(err) {
-			log.Warnf("failed to remove old updated binary, aborting: %v", err)
-			return fmt.Errorf("remove old updated binary: %w", err)
-		}
 		log.Infof("container mode: updating binary to %s", updatedBinPath)
 	} else {
-		execPath, err := os.Executable()
+		execPath, err = os.Executable()
 		if err != nil {
 			log.Warnf("get executable path failed: %v", err)
 			return err
@@ -105,85 +107,143 @@ func UpdateCore() error {
 		}
 		targetDir = filepath.Dir(execPath)
 		updatedBinPath = execPath
-
-		backupPath := execPath + ".backup"
-		os.Remove(backupPath)
-		if err := os.Rename(execPath, backupPath); err != nil {
-			log.Warnf("rename failed, falling back to copy: %v", err)
-			if err := copyFile(execPath, backupPath); err != nil {
-				log.Warnf("failed to backup current binary, aborting update: %v", err)
-				return fmt.Errorf("backup current binary failed: %w", err)
-			}
-			os.Remove(execPath)
-		}
-
-		// Deferred rollback: if write fails, restore backup
-		writeSuccess := false
-		defer func() {
-			if !writeSuccess {
-				log.Warnf("update write failed, rolling back from backup")
-				if rbErr := os.Rename(backupPath, execPath); rbErr != nil {
-					log.Errorf("rollback failed: %v (backup at %s)", rbErr, backupPath)
-				}
-			}
-		}()
-
-		isZip := strings.HasSuffix(filename, ".zip")
-		if isZip {
-			if err := unzip(data, targetDir); err != nil {
-				log.Warnf("unzip failed: %v", err)
-				return err
-			}
-			// B250913-15：unzip 成功不代表包内二进制真实解出（空 zip/路径不符），
-			// 且 zip 内条目不保证可执行位——验证+chmod 后才算写入成功。
-			if err := verifyUpdatedBinary(updatedBinPath); err != nil {
-				return err
-			}
-		} else {
-			if err := os.WriteFile(updatedBinPath, data, 0755); err != nil {
-				log.Warnf("write binary failed: %v", err)
-				return fmt.Errorf("write binary: %w", err)
-			}
-			if err := verifyUpdatedBinary(updatedBinPath); err != nil {
-				return err
-			}
-		}
-		writeSuccess = true
-		log.Infof("update core success")
-		restarting.Store(true)
-		go restartExecutable(updatedBinPath)
-		return nil
+		backupPath = execPath + ".backup"
 	}
 
-	// Container path: write
-	isZip := strings.HasSuffix(filename, ".zip")
-	if isZip {
-		if err := unzip(data, targetDir); err != nil {
-			log.Warnf("unzip failed: %v", err)
-			return err
-		}
-		if err := verifyUpdatedBinary(updatedBinPath); err != nil {
-			return err
-		}
-		unzippedPath := filepath.Join(targetDir, "octopus")
-		if _, err := os.Stat(unzippedPath); err == nil {
-			os.Chmod(unzippedPath, 0755)
-			if unzippedPath != updatedBinPath {
-				if err := os.Rename(unzippedPath, updatedBinPath); err != nil {
-					return fmt.Errorf("rename updated binary: %w", err)
-				}
-			}
-		}
-	} else {
-		if err := os.WriteFile(updatedBinPath, data, 0755); err != nil {
-			log.Warnf("write binary failed: %v", err)
-			return fmt.Errorf("write binary: %w", err)
+	if backupPath != "" {
+		if err := copyFile(execPath, backupPath); err != nil {
+			log.Warnf("failed to backup current binary, aborting update: %v", err)
+			return fmt.Errorf("backup current binary failed: %w", err)
 		}
 	}
 
+	if err := applyBinary(data, strings.HasSuffix(filename, ".zip"), targetDir, updatedBinPath); err != nil {
+		log.Warnf("update binary failed: %v", err)
+		return err
+	}
 	log.Infof("update core success")
 	restarting.Store(true)
-	go restartExecutable(updatedBinPath)
+	restartApp(updatedBinPath)
+	return nil
+}
+
+func defaultApplyBinary(data []byte, isZip bool, targetDir, updatedBinPath string) error {
+	return applyBinaryOnDisk(data, isZip, targetDir, updatedBinPath, verifyUpdatedBinary)
+}
+
+func applyBinaryOnDisk(data []byte, isZip bool, targetDir, updatedBinPath string, verify func(string) error) error {
+	stagedPath, cleanupStage, err := stageBinary(data, isZip, targetDir, updatedBinPath)
+	if err != nil {
+		return err
+	}
+	defer cleanupStage()
+
+	if err := syncFile(stagedPath); err != nil {
+		return err
+	}
+	if verify != nil {
+		if err := verify(stagedPath); err != nil {
+			return err
+		}
+	}
+	if err := atomicReplace(stagedPath, updatedBinPath); err != nil {
+		return err
+	}
+	return syncDir(targetDir)
+}
+
+func stageBinary(data []byte, isZip bool, targetDir, updatedBinPath string) (string, func(), error) {
+	stagedPath := tempSiblingPath(updatedBinPath)
+	if isZip {
+		stageDir := stagedPath + ".dir"
+		if err := os.Mkdir(stageDir, 0755); err != nil {
+			return "", nil, fmt.Errorf("create staging dir: %w", err)
+		}
+		cleanup := func() {
+			_ = os.Remove(stagedPath)
+			_ = os.RemoveAll(stageDir)
+		}
+		if err := unzip(data, stageDir); err != nil {
+			log.Warnf("unzip failed: %v", err)
+			cleanup()
+			return "", nil, err
+		}
+		extracted := filepath.Join(stageDir, "octopus")
+		if runtime.GOOS == "windows" {
+			extracted += ".exe"
+		}
+		if err := copyFile(extracted, stagedPath); err != nil {
+			cleanup()
+			return "", nil, fmt.Errorf("stage extracted binary: %w", err)
+		}
+		return stagedPath, cleanup, nil
+	}
+	cleanup := func() { _ = os.Remove(stagedPath) }
+	file, err := os.OpenFile(stagedPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0755)
+	if err != nil {
+		return "", nil, fmt.Errorf("create staged binary: %w", err)
+	}
+	writeErr := func() error {
+		defer func() { _ = file.Close() }()
+		if _, err := file.Write(data); err != nil {
+			return fmt.Errorf("write staged binary: %w", err)
+		}
+		return file.Sync()
+	}()
+	if writeErr != nil {
+		cleanup()
+		return "", nil, writeErr
+	}
+	return stagedPath, cleanup, nil
+}
+
+func tempSiblingPath(path string) string {
+	return fmt.Sprintf("%s.tmp.%d.%d", path, time.Now().UnixNano(), tmpNonce.Add(1))
+}
+
+func syncFile(path string) error {
+	file, err := os.OpenFile(path, os.O_RDONLY, 0)
+	if err != nil {
+		return fmt.Errorf("open staged binary for sync: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+	if err := file.Sync(); err != nil {
+		return fmt.Errorf("sync staged binary: %w", err)
+	}
+	return nil
+}
+
+func syncDir(dir string) error {
+	handle, err := os.Open(dir)
+	if err != nil {
+		return fmt.Errorf("open target dir for sync: %w", err)
+	}
+	defer func() { _ = handle.Close() }()
+	if err := handle.Sync(); err != nil {
+		return fmt.Errorf("sync target dir: %w", err)
+	}
+	return nil
+}
+
+func atomicReplace(stagedPath, targetPath string) error {
+	if runtime.GOOS == "windows" {
+		backup := targetPath + ".replace-old"
+		_ = os.Remove(backup)
+		if err := os.Rename(targetPath, backup); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("rotate target binary: %w", err)
+		}
+		if err := os.Rename(stagedPath, targetPath); err != nil {
+			if rbErr := os.Rename(backup, targetPath); rbErr != nil {
+				log.Errorf("windows replace rollback failed: %v (backup at %s)", rbErr, backup)
+			}
+			return fmt.Errorf("replace target binary: %w", err)
+		}
+		_ = os.Remove(backup)
+		return nil
+	}
+	if err := os.Rename(stagedPath, targetPath); err != nil {
+		return fmt.Errorf("replace target binary: %w", err)
+	}
 	return nil
 }
 
@@ -224,14 +284,24 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
-	out, err := os.Create(dst)
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
 	if err != nil {
 		return err
 	}
-	defer out.Close()
-	_, err = io.Copy(out, in)
-	return err
+	_, copyErr := io.Copy(out, in)
+	syncErr := out.Sync()
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if syncErr != nil {
+		return syncErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Chmod(dst, 0755)
 }
 
 func AutoUpdateSupported() bool {
@@ -304,21 +374,21 @@ func restartExecutable(execPath string) {
 	}
 }
 
-// verifyUpdatedBinary 确认目标二进制存在、是常规文件且非空，并补可执行位。
+// verifyUpdatedBinary 确认二进制存在、是常规文件、非空且具备可执行位。
 func verifyUpdatedBinary(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		return fmt.Errorf("updated binary missing at %s: %w", path, err)
 	}
-	if info.IsDir() {
+	if !info.Mode().IsRegular() {
 		return fmt.Errorf("updated binary path is a directory: %s", path)
 	}
 	if info.Size() == 0 {
 		return fmt.Errorf("updated binary is empty: %s", path)
 	}
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(path, 0755); err != nil {
-			return fmt.Errorf("chmod updated binary: %w", err)
+		if info.Mode().Perm()&0111 == 0 {
+			return fmt.Errorf("updated binary is not executable: %s", path)
 		}
 	}
 	return nil

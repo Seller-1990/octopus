@@ -8,6 +8,7 @@ type SiteUIHandlers = {
     openCreateDialog: () => void;
     openImportDialog: () => void;
     openArchivedDialog: () => void;
+    openSiteOps: () => void;
     syncAll: () => void;
     checkinAll: () => void;
 };
@@ -37,6 +38,7 @@ interface SiteUIState {
     requestOpenCreateDialog: () => void;
     requestOpenImportDialog: () => void;
     requestOpenArchivedDialog: () => void;
+    requestOpenSiteOps: () => void;
     requestSyncAll: () => void;
     requestCheckinAll: () => void;
 }
@@ -47,6 +49,7 @@ const defaultHandlers: SiteUIHandlers = {
     openCreateDialog: noop,
     openImportDialog: noop,
     openArchivedDialog: noop,
+    openSiteOps: noop,
     syncAll: noop,
     checkinAll: noop,
 };
@@ -84,6 +87,7 @@ export const useSiteUIStore = create<SiteUIState>((set, get) => ({
     requestOpenCreateDialog: () => get().handlers.openCreateDialog(),
     requestOpenImportDialog: () => get().handlers.openImportDialog(),
     requestOpenArchivedDialog: () => get().handlers.openArchivedDialog(),
+    requestOpenSiteOps: () => get().handlers.openSiteOps(),
     requestSyncAll: () => get().handlers.syncAll(),
     requestCheckinAll: () => get().handlers.checkinAll(),
 }));

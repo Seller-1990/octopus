@@ -59,16 +59,16 @@ func refreshSitePricingQuotes(
 	// projection pass. Reconcile managed channels now so a newly blocked group
 	// is disabled immediately and a recovered group is re-enabled without
 	// waiting for the next full sync.
-	if _, err := ProjectAccount(ctx, account.ID); err != nil {
-		if markErr := op.SiteModelPriceQuoteMarkRefreshError(ctx, siteRecord.ID, account.ID, err); markErr != nil {
-			return fmt.Errorf("%w (record projection refresh error: %v)", err, markErr)
-		}
-		return err
-	}
 	quotes := parseSitePricingQuotes(siteRecord.ID, account.ID, payload)
 	if err := op.SiteModelPriceQuotesUpsert(ctx, quotes); err != nil {
 		if markErr := op.SiteModelPriceQuoteMarkRefreshError(ctx, siteRecord.ID, account.ID, err); markErr != nil {
 			return fmt.Errorf("%w (record refresh error: %v)", err, markErr)
+		}
+		return err
+	}
+	if _, err := ProjectAccount(ctx, account.ID); err != nil {
+		if markErr := op.SiteModelPriceQuoteMarkRefreshError(ctx, siteRecord.ID, account.ID, err); markErr != nil {
+			return fmt.Errorf("%w (record projection refresh error: %v)", err, markErr)
 		}
 		return err
 	}

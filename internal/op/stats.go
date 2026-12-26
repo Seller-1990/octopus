@@ -266,7 +266,7 @@ func StatsDailyUpdate(ctx context.Context, metrics model.StatsMetrics) error {
 
 	statsDailyCacheLock.Lock()
 	if statsDailyCache.Date == today {
-		statsDailyCache.StatsMetrics.Add(metrics)
+		statsDailyCache.Add(metrics)
 		statsDailyCacheLock.Unlock()
 		return nil
 	}
@@ -281,7 +281,7 @@ func StatsDailyUpdate(ctx context.Context, metrics model.StatsMetrics) error {
 	}
 
 	statsDailyCache = model.StatsDaily{Date: today}
-	statsDailyCache.StatsMetrics.Add(metrics)
+	statsDailyCache.Add(metrics)
 	statsDailyCacheLock.Unlock()
 
 	// total/hourly/channel/apikey 的持久化不依赖日切：它们在内存中跨日存续，
@@ -295,7 +295,7 @@ func StatsTotalUpdate(metrics model.StatsMetrics) {
 	if statsTotalCache.ID == 0 {
 		statsTotalCache.ID = 1
 	}
-	statsTotalCache.StatsMetrics.Add(metrics)
+	statsTotalCache.Add(metrics)
 }
 
 func StatsChannelUpdate(channelID int, metrics model.StatsMetrics) {
@@ -306,7 +306,7 @@ func StatsChannelUpdate(channelID int, metrics model.StatsMetrics) {
 			ChannelID: channelID,
 		}
 	}
-	channelCache.StatsMetrics.Add(metrics)
+	channelCache.Add(metrics)
 	statsChannelCache.Set(channelID, channelCache)
 	unlock()
 	statsChannelCacheNeedUpdateLock.Lock()
@@ -329,7 +329,7 @@ func StatsHourlyUpdate(metrics model.StatsMetrics) {
 		}
 	}
 
-	statsHourlyCache[nowHour].StatsMetrics.Add(metrics)
+	statsHourlyCache[nowHour].Add(metrics)
 }
 
 func StatsAPIKeyUpdate(apiKeyID int, metrics model.StatsMetrics) {
@@ -340,7 +340,7 @@ func StatsAPIKeyUpdate(apiKeyID int, metrics model.StatsMetrics) {
 			APIKeyID: apiKeyID,
 		}
 	}
-	apiKeyCache.StatsMetrics.Add(metrics)
+	apiKeyCache.Add(metrics)
 	statsAPIKeyCache.Set(apiKeyID, apiKeyCache)
 	unlock()
 	statsAPIKeyCacheNeedUpdateLock.Lock()

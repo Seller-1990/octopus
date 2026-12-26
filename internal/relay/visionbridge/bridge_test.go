@@ -99,7 +99,7 @@ func TestBridgedRequestMemoizedAcrossChannels(t *testing.T) {
 	var upstreamCalls atomic.Int32
 	_, cfg := vlmTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		upstreamCalls.Add(1)
-		fmt.Fprint(w, chatResponse(longDesc))
+		_, _ = fmt.Fprint(w, chatResponse(longDesc))
 	})
 	st := newTestState(t, cfg, imageRequest(), "", boolPtr(false))
 
@@ -145,7 +145,7 @@ func TestAnalysisCacheSharedAcrossRequests(t *testing.T) {
 	var upstreamCalls atomic.Int32
 	_, cfg := vlmTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		upstreamCalls.Add(1)
-		fmt.Fprint(w, chatResponse(longDesc))
+		_, _ = fmt.Fprint(w, chatResponse(longDesc))
 	})
 	shared := newTestService()
 	makeState := func() *RequestState {

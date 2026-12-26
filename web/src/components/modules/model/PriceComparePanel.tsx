@@ -13,12 +13,12 @@ const PRICE_FORMATTER = new Intl.NumberFormat(undefined, {
     maximumSignificantDigits: 6,
 });
 
-function formatUSD(value: number | null | undefined) {
+export function formatUSD(value: number | null | undefined) {
     if (value === null || value === undefined || !Number.isFinite(value)) return '—';
     return `$${PRICE_FORMATTER.format(value)}`;
 }
 
-function formatRaw(value: number | null | undefined) {
+export function formatRaw(value: number | null | undefined) {
     if (value === null || value === undefined || !Number.isFinite(value)) return '—';
     return PRICE_FORMATTER.format(value);
 }
@@ -27,11 +27,11 @@ type SortKey = 'output_usd' | 'input_usd' | 'observed_at';
 
 // 价格对比视图：同一模型在不同站点账号间的价格横向对比（借鉴 all-api-hub）。
 // 只读展示，不参与路由打分；折算口径由后端 pricing/compare 统一提供。
-export function PriceComparePanel() {
+export function PriceComparePanel({ initialModel }: { initialModel?: string } = {}) {
     const t = useTranslations('model.priceCompare');
     const { data: catalog } = useModelCatalog();
-    const [query, setQuery] = useState('');
-    const [selected, setSelected] = useState('');
+    const [query, setQuery] = useState(initialModel ?? '');
+    const [selected, setSelected] = useState(initialModel ?? '');
     const [sortKey, setSortKey] = useState<SortKey>('output_usd');
 
     const options = useMemo(() => {

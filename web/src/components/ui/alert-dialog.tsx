@@ -120,11 +120,24 @@ function AlertDialogDescription({
 
 function AlertDialogAction({
   className,
+  kind = "merge",
+  variant,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Action>) {
+}: React.ComponentProps<typeof AlertDialogPrimitive.Action> & {
+  kind?: "merge" | "overwrite" | "delete";
+  variant?: "default" | "destructive";
+}) {
   return (
     <AlertDialogPrimitive.Action
-      className={cn(buttonVariants(), className)}
+      className={cn(
+        buttonVariants({
+          variant:
+            variant ??
+            (kind === "overwrite" || kind === "delete" ? "destructive" : "default"),
+        }),
+        className,
+      )}
+      data-kind={kind}
       {...props}
     />
   )

@@ -86,6 +86,14 @@ import {
   sitePlatformSupportsCheckin,
   type CheckinFilterStatus,
 } from "./checkin-status";
+import {
+  computeFilteredAccounts,
+  createEmptyFilterSelection,
+  toggleFailureFilter,
+  toggleFilterStatus,
+  toggleSyncFailureFilter,
+  type CheckinFilterSelection,
+} from "./checkin-filter";
 import { translateSiteMessage } from "./site-message";
 import {
   accountHasHealthFailure,
@@ -104,6 +112,7 @@ import {
   type HealthTone,
 } from "./format-utils";
 import { AccountCheckinHistory } from "./AccountCheckinHistory";
+import { SiteOpsDialog } from "./ops/SiteOpsDialog";
 import { useSiteUIStore } from "./ui-store";
 import {
   isSiteJumpTarget,
@@ -482,6 +491,7 @@ export function Site() {
   const [siteDialogOpen, setSiteDialogOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [archivedDialogOpen, setArchivedDialogOpen] = useState(false);
+  const [siteOpsOpen, setSiteOpsOpen] = useState(false);
   const {
     data: archivedSites,
     isLoading: archivedLoading,
@@ -578,6 +588,25 @@ export function Site() {
   );
   const tagFilters = useSiteUIStore((state) => state.tagFilters);
   const setTagFilters = useSiteUIStore((state) => state.setTagFilters);
+  const filterSelection = useMemo<CheckinFilterSelection>(() => {
+    const selection = createEmptyFilterSelection();
+    for (const status of checkinFilterStatuses) {
+      const next = toggleFilterStatus(status, selection);
+      selection.siteDimension = next.siteDimension;
+      selection.checkinDimension = next.checkinDimension;
+    }
+    for (const category of batchFailureFilters) {
+      const next = toggleFailureFilter(category, selection);
+      selection.checkinDimension = next.checkinDimension;
+      selection.failureFilters = next.failureFilters;
+    }
+    for (const category of syncFailureFilters) {
+      const next = toggleSyncFailureFilter(category, selection);
+      selection.siteDimension = next.siteDimension;
+      selection.syncFailureFilters = next.syncFailureFilters;
+    }
+    return selection;
+  }, [checkinFilterStatuses, batchFailureFilters, syncFailureFilters]);
   const setSiteHandlers = useSiteUIStore((state) => state.setHandlers);
   const resetSiteHandlers = useSiteUIStore((state) => state.resetHandlers);
   const pendingJump = useJumpStore((state) => state.pending);
@@ -775,9 +804,19 @@ export function Site() {
         hasCheckinFilters || hasBatchFailureFilters || hasSyncFailureFilters || isForcedTarget;
 
       if (hasCheckinFilters && !isForcedTarget) {
-        visibleAccounts = visibleAccounts.filter((account) =>
-          accountMatchesCheckinFilters(site, account, checkinFilterStatuses),
-        );
+        visibleAccounts = computeFilteredAccounts(
+          visibleAccounts.map((account) => ({
+            site,
+            account,
+          })),
+          filterSelection,
+          undefined,
+          { failureAccountIds: batchFailureAccountIds, syncFailureAccountIds },
+          {
+            deriveStatus: deriveCheckinStatus,
+            matchesCheckinFilters: accountMatchesCheckinFilters,
+          },
+        ).map(({ account }) => account);
       }
 
       if (hasBatchFailureFilters && !isForcedTarget) {
@@ -853,6 +892,7 @@ export function Site() {
     sites,
     normalizedQuery,
     checkinFilterStatuses,
+    filterSelection,
     batchFailureFilters,
     batchFailureAccountIds,
     syncFailureFilters,
@@ -1233,27 +1273,55 @@ export function Site() {
       return;
     }
 
-    setCheckinFilterStatuses((current) =>
-      current.includes(status)
-        ? current.filter((item) => item !== status)
-        : [...current, status],
-    );
+    if (status === "site_all") {
+      setCheckinFilterStatuses((current) =>
+        current.filter(
+          (item) => item !== "enabled" && item !== "disabled" && item !== "reserve" && item !== "sync_failed",
+        ),
+      );
+      setSyncFailureFilters([]);
+      return;
+    }
+
+    if (status === "checkin_all") {
+      setCheckinFilterStatuses((current) =>
+        current.filter(
+          (item) => item !== "success" && item !== "partial" && item !== "failed" && item !== "idle",
+        ),
+      );
+      setBatchFailureFilters([]);
+      return;
+    }
+
+    const next = toggleFilterStatus(status, filterSelection);
+    setCheckinFilterStatuses([
+      ...(next.siteDimension === "all" ? [] : [next.siteDimension]),
+      ...(next.checkinDimension === "all" ? [] : [next.checkinDimension]),
+    ]);
+    if (next.syncFailureFilters.length === 0) {
+      setSyncFailureFilters([]);
+    }
+    if (next.failureFilters.length === 0) {
+      setBatchFailureFilters([]);
+    }
   }
 
   function handleBatchFailureFilterChange(category: BatchFailureCategory) {
-    setBatchFailureFilters((current) =>
-      current.includes(category)
-        ? current.filter((item) => item !== category)
-        : [...current, category],
-    );
+    const next = toggleFailureFilter(category, filterSelection);
+    setBatchFailureFilters(next.failureFilters);
+    setCheckinFilterStatuses([
+      ...(next.siteDimension === "all" ? [] : [next.siteDimension]),
+      ...(next.checkinDimension === "all" ? [] : [next.checkinDimension]),
+    ]);
   }
 
   function handleSyncFailureFilterChange(category: BatchFailureCategory) {
-    setSyncFailureFilters((current) =>
-      current.includes(category)
-        ? current.filter((item) => item !== category)
-        : [...current, category],
-    );
+    const next = toggleSyncFailureFilter(category, filterSelection);
+    setSyncFailureFilters(next.syncFailureFilters);
+    setCheckinFilterStatuses([
+      ...(next.siteDimension === "all" ? [] : [next.siteDimension]),
+      ...(next.checkinDimension === "all" ? [] : [next.checkinDimension]),
+    ]);
   }
 
   function handleTagFilterChange(tag: string) {
@@ -1266,9 +1334,7 @@ export function Site() {
 
   function clearFilters() {
     setSearchTerm("site", "");
-    setCheckinFilterStatuses([]);
-    setBatchFailureFilters([]);
-    setSyncFailureFilters([]);
+    handleCheckinFilterChange("all");
     setTagFilters([]);
   }
 
@@ -1298,6 +1364,7 @@ export function Site() {
       },
       openImportDialog: () => setImportDialogOpen(true),
       openArchivedDialog: () => setArchivedDialogOpen(true),
+      openSiteOps: () => setSiteOpsOpen(true),
       syncAll: () => {
         syncAllSites.mutate(undefined, {
           onSuccess: () => toast.success("已触发后台全量同步，页面会自动刷新"),
@@ -1315,7 +1382,7 @@ export function Site() {
     return () => {
       resetSiteHandlers();
     };
-  }, [setSiteHandlers, resetSiteHandlers, syncAllSites, checkinAllSites, locale, t]);
+  }, [setSiteHandlers, resetSiteHandlers, syncAllSites, checkinAllSites, locale, t, setSiteOpsOpen]);
 
   useEffect(() => {
     const updateDayKey = () => {
@@ -2051,6 +2118,7 @@ export function Site() {
           onClearFilters={clearFilters}
           activeFilterStatuses={checkinFilterStatuses}
           onFilterChange={handleCheckinFilterChange}
+          filterSelection={filterSelection}
           failureFilterCounts={batchFailureFilterCounts}
           activeFailureFilters={batchFailureFilters}
           onFailureFilterChange={handleBatchFailureFilterChange}
@@ -2248,6 +2316,8 @@ export function Site() {
         onCreated={(createdSite) => openCreateAccountDialog(createdSite)}
         allTags={allTagNames}
       />
+
+      <SiteOpsDialog open={siteOpsOpen} onOpenChange={setSiteOpsOpen} />
 
       <BatchEditDialog
         open={batchEditOpen}

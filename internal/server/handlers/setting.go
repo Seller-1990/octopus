@@ -246,7 +246,7 @@ func importDB(c *gin.Context) {
 			resp.Error(c, http.StatusBadRequest, err.Error())
 			return
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		if fh.Size > maxDBImportUploadBytes {
 			resp.Error(c, http.StatusRequestEntityTooLarge, "backup file exceeds upload limit")
 			return

@@ -38,7 +38,7 @@ func TestForwardViaWSPassthroughNormalizesPayloadAndRecordsMetrics(t *testing.T)
 		if err != nil {
 			return
 		}
-		defer conn.CloseNow()
+		defer func() { _ = conn.CloseNow() }()
 		_, data, err := conn.Read(r.Context())
 		if err != nil {
 			return
@@ -73,8 +73,8 @@ func TestForwardViaWSPassthroughNormalizesPayloadAndRecordsMetrics(t *testing.T)
 	defer wsUpstreamPool.Remove(poolKey)
 
 	clientConn, serverConn := newTestWSConnPair(t)
-	defer clientConn.CloseNow()
-	defer serverConn.CloseNow()
+	defer func() { _ = clientConn.CloseNow() }()
+	defer func() { _ = serverConn.CloseNow() }()
 
 	rawBody := []byte(`{"type":"response.create","model":"client-model","input":"hello","stream":false,"background":true}`)
 	internalReq := &transformerModel.InternalLLMRequest{Model: "gpt-4o", Stream: boolPtr(true), RawAPIFormat: transformerModel.APIFormatOpenAIResponse}
@@ -180,7 +180,7 @@ func newTestWSConnPair(t *testing.T) (*websocket.Conn, *websocket.Conn) {
 	case serverConn := <-serverConnCh:
 		return clientConn, serverConn
 	case <-time.After(5 * time.Second):
-		clientConn.CloseNow()
+		_ = clientConn.CloseNow()
 		t.Fatalf("timed out waiting for server side websocket")
 		return nil, nil
 	}

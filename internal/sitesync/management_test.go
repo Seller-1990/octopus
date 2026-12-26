@@ -20,8 +20,8 @@ func TestSyncManagementPlatformDiscoversNewAPIUserID(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
-		switch {
-		case r.URL.Path == "/api/user/self":
+		switch r.URL.Path {
+		case "/api/user/self":
 			if r.Header.Get("Authorization") != "Bearer test-access-token" {
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"success":false,"message":"unauthorized"}`))
@@ -33,7 +33,7 @@ func TestSyncManagementPlatformDiscoversNewAPIUserID(t *testing.T) {
 				return
 			}
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":11494,"username":"managed-user"}}`))
-		case r.URL.Path == "/api/token/":
+		case "/api/token/":
 			observedTokenUserHeader = r.Header.Get("New-API-User")
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || observedTokenUserHeader != "11494" || r.Header.Get("X-User-Id") != "11494" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -41,7 +41,7 @@ func TestSyncManagementPlatformDiscoversNewAPIUserID(t *testing.T) {
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":{"items":[{"name":"primary","key":"managed-key","group":"vip","status":1}]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			observedGroupUserHeader = r.Header.Get("New-API-User")
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || observedGroupUserHeader != "11494" || r.Header.Get("X-User-Id") != "11494" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -49,7 +49,7 @@ func TestSyncManagementPlatformDiscoversNewAPIUserID(t *testing.T) {
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":[{"id":"vip","name":"VIP"}]}`))
-		case r.URL.Path == "/models":
+		case "/models":
 			if r.Header.Get("Authorization") != "Bearer sk-managed-key" {
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
@@ -213,7 +213,7 @@ func TestSyncManagementPlatformUsesBrowserSessionWithoutExtractedToken(t *testin
 		func(_ context.Context, request op.VerificationBrowserRequestInput) (*op.VerificationBrowserResponse, error) {
 			path := strings.SplitN(strings.TrimPrefix(request.URL, server.URL), "?", 2)[0]
 			requested[path]++
-			body := `{"success":true,"data":{}}`
+			var body string
 			switch path {
 			case "/api/user/login":
 				body = `{"success":true,"data":{}}`
@@ -273,26 +273,26 @@ func TestSyncManagementPlatformUsesStoredNewAPIUserID(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
-		switch {
-		case r.URL.Path == "/api/user/self":
+		switch r.URL.Path {
+		case "/api/user/self":
 			userSelfCalls++
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"success":false,"message":"should not need probe"}`))
-		case r.URL.Path == "/api/token/":
+		case "/api/token/":
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || r.Header.Get("New-API-User") != "7788" {
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"success":false,"message":"无权进行此操作，未提供 New-Api-User"}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":{"items":[{"name":"primary","key":"managed-key","group":"default","status":1}]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || r.Header.Get("New-API-User") != "7788" {
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"success":false,"message":"无权进行此操作，未提供 New-Api-User"}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"}]}`))
-		case r.URL.Path == "/models":
+		case "/models":
 			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-4o-mini"}]}`))
 		default:
 			http.NotFound(w, r)
@@ -328,8 +328,8 @@ func TestSyncManagementPlatformUsesV1ModelsWhenRootModelEndpointReturnsHTML(t *t
 	platformUserID := 7788
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			w.Header().Set("Content-Type", "application/json")
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || r.Header.Get("New-API-User") != "7788" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -337,7 +337,7 @@ func TestSyncManagementPlatformUsesV1ModelsWhenRootModelEndpointReturnsHTML(t *t
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":{"items":[{"name":"primary","key":"managed-key","group":"default","status":1}]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			w.Header().Set("Content-Type", "application/json")
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || r.Header.Get("New-API-User") != "7788" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -345,10 +345,10 @@ func TestSyncManagementPlatformUsesV1ModelsWhenRootModelEndpointReturnsHTML(t *t
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"}]}`))
-		case r.URL.Path == "/models":
+		case "/models":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(`<!doctype html><html><body>site home</body></html>`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			w.Header().Set("Content-Type", "application/json")
 			observedV1AuthHeader = r.Header.Get("Authorization")
 			if observedV1AuthHeader != "Bearer sk-managed-key" {
@@ -390,8 +390,8 @@ func TestSyncManagementPlatformFallsBackToUserModelsWhenTokenModelsUnavailable(t
 	platformUserID := 7788
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			w.Header().Set("Content-Type", "application/json")
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || r.Header.Get("New-API-User") != "7788" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -399,7 +399,7 @@ func TestSyncManagementPlatformFallsBackToUserModelsWhenTokenModelsUnavailable(t
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":{"items":[{"name":"primary","key":"managed-key","group":"default","status":1}]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			w.Header().Set("Content-Type", "application/json")
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || r.Header.Get("New-API-User") != "7788" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -407,14 +407,14 @@ func TestSyncManagementPlatformFallsBackToUserModelsWhenTokenModelsUnavailable(t
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"}]}`))
-		case r.URL.Path == "/models":
+		case "/models":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(`<!doctype html><html><body>site home</body></html>`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"error":{"message":"unauthorized"}}`))
-		case r.URL.Path == "/api/user/models":
+		case "/api/user/models":
 			w.Header().Set("Content-Type", "application/json")
 			observedUserModelsHeader = r.Header.Get("New-API-User")
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || observedUserModelsHeader != "7788" {
@@ -423,7 +423,7 @@ func TestSyncManagementPlatformFallsBackToUserModelsWhenTokenModelsUnavailable(t
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":["gpt-4o-mini","gpt-4.1"]}`))
-		case r.URL.Path == "/api/pricing":
+		case "/api/pricing":
 			w.Header().Set("Content-Type", "application/json")
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || r.Header.Get("New-API-User") != "7788" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -434,7 +434,7 @@ func TestSyncManagementPlatformFallsBackToUserModelsWhenTokenModelsUnavailable(t
 				{"model_name":"gpt-4o-mini","enable_groups":["default"],"supported_endpoint_types":["/v1/chat/completions"]},
 				{"model_name":"gpt-4.1","enable_groups":["default"],"supported_endpoint_types":["/v1/chat/completions"]}
 			]}`))
-		case r.URL.Path == "/api/available_model":
+		case "/api/available_model":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{}}`))
 		default:
@@ -474,28 +474,28 @@ func TestSyncManagementPlatformDoesNotFallbackWithoutExplicitGroupMatch(t *testi
 	platformUserID := 7788
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{"items":[{"name":"primary","key":"managed-key","group":"default","status":1}]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"}]}`))
-		case r.URL.Path == "/models":
+		case "/models":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[]}`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[]}`))
-		case r.URL.Path == "/api/user/models":
+		case "/api/user/models":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":["gpt-4o-mini"]}`))
-		case r.URL.Path == "/api/pricing":
+		case "/api/pricing":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[
 				{"model_name":"gpt-4o-mini","supported_endpoint_types":["/v1/chat/completions"]}
 			]}`))
-		case r.URL.Path == "/api/available_model":
+		case "/api/available_model":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{}}`))
 		default:
@@ -527,23 +527,23 @@ func TestSyncManagementPlatformPrefersStableGroupErrorOverHTMLSummary(t *testing
 	platformUserID := 7788
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{"items":[{"name":"primary","key":"managed-key","group":"default","status":1}]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"}]}`))
-		case r.URL.Path == "/models":
+		case "/models":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(`<!doctype html><html><head><title>New API</title></head><body>site home</body></html>`))
-		case r.URL.Path == "/api/user/models":
+		case "/api/user/models":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":["gpt-4o-mini"]}`))
-		case r.URL.Path == "/api/pricing":
+		case "/api/pricing":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[{"model_name":"gpt-4o-mini","supported_endpoint_types":["/v1/chat/completions"]}]}`))
-		case r.URL.Path == "/api/available_model":
+		case "/api/available_model":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{}}`))
 		default:
@@ -580,10 +580,10 @@ func TestSyncManagementPlatformReturnsNoAvailableKeyError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			_, _ = w.Write([]byte(`{"data":{"items":[]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			_, _ = w.Write([]byte(`{"data":[{"id":"vip","name":"VIP"}]}`))
 		default:
 			http.NotFound(w, r)
@@ -623,27 +623,27 @@ func TestSyncManagementPlatformFallsBackUsingAvailableModelExplicitGroups(t *tes
 	platformUserID := 7788
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{"items":[{"name":"primary","key":"managed-key","group":"default","status":1}]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"}]}`))
-		case r.URL.Path == "/models":
+		case "/models":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(`<!doctype html><html><body>site home</body></html>`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"error":{"message":"unauthorized"}}`))
-		case r.URL.Path == "/api/user/models":
+		case "/api/user/models":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":["gpt-4o-mini","gpt-4.1"]}`))
-		case r.URL.Path == "/api/pricing":
+		case "/api/pricing":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[]}`))
-		case r.URL.Path == "/api/available_model":
+		case "/api/available_model":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{
 				"gpt-4.1":{"enable_groups":["default"],"supported_endpoint_types":["/v1/chat/completions"]}
@@ -681,26 +681,26 @@ func TestSyncManagementPlatformMarksAllGroupsEmptyWhenSessionModelsAreEmpty(t *t
 	platformUserID := 7788
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{"items":[
 				{"name":"default-key","key":"managed-key-default","group":"default","status":1},
 				{"name":"vip-key","key":"managed-key-vip","group":"vip","status":1}
 			]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"},{"id":"vip","name":"VIP"}]}`))
-		case r.URL.Path == "/models":
+		case "/models":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[]}`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[]}`))
-		case r.URL.Path == "/api/user/models":
+		case "/api/user/models":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[]}`))
-		case r.URL.Path == "/api/user/self":
+		case "/api/user/self":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":7788,"username":"managed-user"}}`))
 		default:
@@ -744,20 +744,20 @@ func TestSyncManagementPlatformFallsBackPerFailedGroupWithoutOverwritingExactMod
 	userModelCalls := 0
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{"items":[
 				{"name":"default-key","key":"managed-key-default","group":"default","status":1},
 				{"name":"vip-key","key":"managed-key-vip","group":"vip","status":1}
 			]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"},{"id":"vip","name":"VIP"}]}`))
-		case r.URL.Path == "/models":
+		case "/models":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(`<!doctype html><html><body>site home</body></html>`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			w.Header().Set("Content-Type", "application/json")
 			switch r.Header.Get("Authorization") {
 			case "Bearer sk-managed-key-default":
@@ -769,7 +769,7 @@ func TestSyncManagementPlatformFallsBackPerFailedGroupWithoutOverwritingExactMod
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"error":{"message":"unauthorized"}}`))
 			}
-		case r.URL.Path == "/api/user/models":
+		case "/api/user/models":
 			userModelCalls++
 			w.Header().Set("Content-Type", "application/json")
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || r.Header.Get("New-API-User") != "7788" {
@@ -778,17 +778,17 @@ func TestSyncManagementPlatformFallsBackPerFailedGroupWithoutOverwritingExactMod
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":["gpt-4.1","gpt-4o"]}`))
-		case r.URL.Path == "/api/pricing":
+		case "/api/pricing":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[
 				{"model_name":"gpt-4o-mini","enable_groups":["default"],"supported_endpoint_types":["/v1/chat/completions"]},
 				{"model_name":"gpt-4.1","enable_groups":["vip"],"supported_endpoint_types":["/v1/chat/completions"]},
 				{"model_name":"gpt-4o","enable_groups":["vip"],"supported_endpoint_types":["/v1/chat/completions"]}
 			]}`))
-		case r.URL.Path == "/api/available_model":
+		case "/api/available_model":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{}}`))
-		case r.URL.Path == "/api/user/self":
+		case "/api/user/self":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":7788,"username":"managed-user"}}`))
 		default:
@@ -838,20 +838,20 @@ func TestSyncManagementPlatformReturnsPartialWhenSomeGroupsRemainUnresolved(t *t
 	platformUserID := 7788
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{"items":[
 				{"name":"default-key","key":"managed-key-default","group":"default","status":1},
 				{"name":"vip-key","key":"managed-key-vip","group":"vip","status":1}
 			]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"},{"id":"vip","name":"VIP"}]}`))
-		case r.URL.Path == "/models":
+		case "/models":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(`<!doctype html><html><body>site home</body></html>`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			w.Header().Set("Content-Type", "application/json")
 			switch r.Header.Get("Authorization") {
 			case "Bearer sk-managed-key-default":
@@ -863,19 +863,19 @@ func TestSyncManagementPlatformReturnsPartialWhenSomeGroupsRemainUnresolved(t *t
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"error":{"message":"unauthorized"}}`))
 			}
-		case r.URL.Path == "/api/user/models":
+		case "/api/user/models":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":["gpt-4o-mini","gpt-4.1"]}`))
-		case r.URL.Path == "/api/pricing":
+		case "/api/pricing":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[
 				{"model_name":"gpt-4o-mini","enable_groups":["default"],"supported_endpoint_types":["/v1/chat/completions"]},
 				{"model_name":"gpt-4.1","supported_endpoint_types":["/v1/chat/completions"]}
 			]}`))
-		case r.URL.Path == "/api/available_model":
+		case "/api/available_model":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{}}`))
-		case r.URL.Path == "/api/user/self":
+		case "/api/user/self":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":7788,"username":"managed-user"}}`))
 		default:
@@ -926,23 +926,23 @@ func TestSyncManagementPlatformCachesFallbackUserModelsAcrossFailedGroups(t *tes
 	availableModelCalls := 0
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{"items":[
 				{"name":"default-key","key":"managed-key-default","group":"default","status":1},
 				{"name":"vip-key","key":"managed-key-vip","group":"vip","status":1}
 			]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"},{"id":"vip","name":"VIP"}]}`))
-		case r.URL.Path == "/models":
+		case "/models":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[]}`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[]}`))
-		case r.URL.Path == "/api/user/models":
+		case "/api/user/models":
 			userModelCalls++
 			w.Header().Set("Content-Type", "application/json")
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || r.Header.Get("New-API-User") != "7788" {
@@ -951,17 +951,17 @@ func TestSyncManagementPlatformCachesFallbackUserModelsAcrossFailedGroups(t *tes
 				return
 			}
 			_, _ = w.Write([]byte(`{"data":["gpt-4.1"]}`))
-		case r.URL.Path == "/api/pricing":
+		case "/api/pricing":
 			pricingCalls++
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":[
 				{"model_name":"gpt-4.1","enable_groups":["default","vip"],"supported_endpoint_types":["/v1/chat/completions"]}
 			]}`))
-		case r.URL.Path == "/api/available_model":
+		case "/api/available_model":
 			availableModelCalls++
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{}}`))
-		case r.URL.Path == "/api/user/self":
+		case "/api/user/self":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":7788,"username":"managed-user"}}`))
 		default:
@@ -1009,15 +1009,15 @@ func TestSyncManagementPlatformAssignsModelsPerTokenGroup(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			_, _ = w.Write([]byte(`{"data":{"items":[
 				{"name":"vip-key","key":"managed-key-vip","group":"vip","status":1},
 				{"name":"default-key","key":"managed-key-default","group":"default","status":1}
 			]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"},{"id":"vip","name":"VIP"}]}`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			switch r.Header.Get("Authorization") {
 			case "Bearer sk-managed-key-vip":
 				_, _ = w.Write([]byte(`{"data":[{"id":"gpt-4o-mini"}]}`))
@@ -1027,12 +1027,12 @@ func TestSyncManagementPlatformAssignsModelsPerTokenGroup(t *testing.T) {
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
 			}
-		case r.URL.Path == "/api/pricing":
+		case "/api/pricing":
 			_, _ = w.Write([]byte(`{"data":[
 				{"model_name":"gpt-4o-mini","supported_endpoint_types":["/v1/chat/completions"]},
 				{"model_name":"claude-3-5-sonnet","supported_endpoint_types":["/v1/messages"]}
 			]}`))
-		case r.URL.Path == "/api/user/self":
+		case "/api/user/self":
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":7788,"username":"managed-user"}}`))
 		default:
 			http.NotFound(w, r)
@@ -1078,14 +1078,14 @@ func TestSyncManagementPlatformAppliesPricingRouteMetadata(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			_, _ = w.Write([]byte(`{"data":{"items":[{"name":"primary","key":"managed-key","group":"default","status":1}]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"}]}`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-4o-mini"},{"id":"text-embedding-3-large"},{"id":"vendor-embedding-x"}]}`))
-		case r.URL.Path == "/api/pricing":
+		case "/api/pricing":
 			if r.Header.Get("Authorization") != "Bearer test-access-token" || r.Header.Get("New-API-User") != "7788" {
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"success":false,"message":"unauthorized"}`))
@@ -1096,7 +1096,7 @@ func TestSyncManagementPlatformAppliesPricingRouteMetadata(t *testing.T) {
 				{"model_name":"text-embedding-3-large","supported_endpoint_types":["/v1/embeddings"]},
 				{"model_name":"vendor-embedding-x","supported_endpoint_types":["/vendor/embeddings"]}
 			]}`))
-		case r.URL.Path == "/api/user/self":
+		case "/api/user/self":
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":7788,"username":"managed-user"}}`))
 		default:
 			http.NotFound(w, r)
@@ -1152,18 +1152,18 @@ func TestSyncManagementPlatformExpandsModelsToExplicitGroupsWithoutKey(t *testin
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			_, _ = w.Write([]byte(`{"data":{"items":[{"name":"primary","key":"managed-key","group":"default","status":1}]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"},{"id":"vip","name":"VIP"}]}`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-4o-mini"}]}`))
-		case r.URL.Path == "/api/pricing":
+		case "/api/pricing":
 			_, _ = w.Write([]byte(`{"data":[
 				{"model_name":"gpt-4o-mini","enable_groups":["default","vip"],"supported_endpoint_types":["/v1/chat/completions"]}
 			]}`))
-		case r.URL.Path == "/api/user/self":
+		case "/api/user/self":
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":7788,"username":"managed-user"}}`))
 		default:
 			http.NotFound(w, r)
@@ -1216,18 +1216,18 @@ func TestSyncManagementPlatformAddsHeuristicResponsesForGPT5(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
-		switch {
-		case r.URL.Path == "/api/token/":
+		switch r.URL.Path {
+		case "/api/token/":
 			_, _ = w.Write([]byte(`{"data":{"items":[{"name":"primary","key":"managed-key","group":"default","status":1}]}}`))
-		case r.URL.Path == "/api/user/self/groups":
+		case "/api/user/self/groups":
 			_, _ = w.Write([]byte(`{"data":[{"id":"default","name":"default"}]}`))
-		case r.URL.Path == "/v1/models":
+		case "/v1/models":
 			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5.4"}]}`))
-		case r.URL.Path == "/api/pricing":
+		case "/api/pricing":
 			_, _ = w.Write([]byte(`{"data":[
 				{"model_name":"gpt-5.4","supported_endpoint_types":["/v1/chat/completions"]}
 			]}`))
-		case r.URL.Path == "/api/user/self":
+		case "/api/user/self":
 			_, _ = w.Write([]byte(`{"success":true,"data":{"id":7788,"username":"managed-user"}}`))
 		default:
 			http.NotFound(w, r)

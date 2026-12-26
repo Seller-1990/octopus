@@ -60,7 +60,7 @@ func Configure(cfg Config) {
 		encoder = zapcore.NewConsoleEncoder(encoderConfig)
 	}
 
-	var sink zapcore.WriteSyncer = zapcore.AddSync(os.Stdout)
+	sink := zapcore.AddSync(os.Stdout)
 	if filePath := strings.TrimSpace(cfg.FilePath); filePath != "" {
 		if err := os.MkdirAll(filepath.Dir(filePath), 0755); err == nil {
 			if file, openErr := os.OpenFile(filePath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); openErr == nil {

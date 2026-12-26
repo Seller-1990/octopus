@@ -34,12 +34,12 @@ func TestStartRejectsOccupiedAddress(t *testing.T) {
 				}
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { listener.Close() })
+			t.Cleanup(func() { _ = listener.Close() })
 			conf.AppConfig.Server.Host = scenario.host
 			conf.AppConfig.Server.Port = listener.Addr().(*net.TCPAddr).Port
 			err = Start()
 			if err == nil {
-				Close()
+				_ = Close()
 				t.Fatal("Start succeeded despite an occupied listen address")
 			}
 			if !errors.Is(err, syscall.EADDRINUSE) {

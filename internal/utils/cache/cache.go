@@ -3,12 +3,36 @@ package cache
 
 import (
 	"fmt"
+	"reflect"
+	"strconv"
 
 	"github.com/cespare/xxhash/v2"
 )
 
 func keyToString[K comparable](key K) string {
+	switch k := any(key).(type) {
+	case string:
+		return k
+	case int:
+		return strconv.Itoa(k)
+	case int64:
+		return strconv.FormatInt(k, 10)
+	case uint64:
+		return strconv.FormatUint(k, 10)
+	}
+	// 命名字符串类型（如 model.SettingKey）直接取底层字符串，避免 fmt.Sprintf 反射与额外拷贝。
+	v := reflect.ValueOf(key)
+	if v.IsValid() && v.Kind() == reflect.String {
+		return v.String()
+	}
 	return fmt.Sprintf("%v", key)
+}
+
+func hashKey[K comparable](key K) uint64 {
+	if s, ok := any(key).(string); ok {
+		return xxhash.Sum64String(s)
+	}
+	return xxhash.Sum64String(keyToString(key))
 }
 
 type Cache[K comparable, V any] interface {
@@ -28,8 +52,7 @@ func New[K comparable, V any](shards int) Cache[K, V] {
 	}
 
 	c := &cache[K, V]{
-		shards:    make([]*shard[K, V], shards),
-		shardMask: uint64(shards - 1),
+		shards: make([]*shard[K, V], shards),
 	}
 	for i := 0; i < shards; i++ {
 		c.shards[i] = &shard[K, V]{hashmap: map[K]V{}}
@@ -39,24 +62,23 @@ func New[K comparable, V any](shards int) Cache[K, V] {
 }
 
 type cache[K comparable, V any] struct {
-	shards    []*shard[K, V]
-	shardMask uint64
+	shards []*shard[K, V]
 }
 
 func (c *cache[K, V]) Set(k K, v V) {
-	hashedKey := xxhash.Sum64String(keyToString(k))
+	hashedKey := hashKey(k)
 	shard := c.getShard(hashedKey)
 	shard.set(k, v)
 }
 
 func (c *cache[K, V]) Get(k K) (V, bool) {
-	hashedKey := xxhash.Sum64String(keyToString(k))
+	hashedKey := hashKey(k)
 	shard := c.getShard(hashedKey)
 	return shard.get(k)
 }
 
 func (c *cache[K, V]) GetOrSet(k K, v V) (V, bool) {
-	hashedKey := xxhash.Sum64String(keyToString(k))
+	hashedKey := hashKey(k)
 	shard := c.getShard(hashedKey)
 	return shard.getOrSet(k, v)
 }
@@ -75,7 +97,7 @@ func (c *cache[K, V]) GetAll() map[K]V {
 func (c *cache[K, V]) Del(ks ...K) int {
 	var count int
 	for _, k := range ks {
-		hashedKey := xxhash.Sum64String(keyToString(k))
+		hashedKey := hashKey(k)
 		shard := c.getShard(hashedKey)
 		count += shard.del(k)
 	}
@@ -100,7 +122,8 @@ func (c *cache[K, V]) Len() int {
 }
 
 func (c *cache[K, V]) getShard(hashedKey uint64) (shard *shard[K, V]) {
-	return c.shards[hashedKey&c.shardMask]
+	// 直接取模支持任意分片数（非 2 的幂分片也能全部均匀参与，无位掩码截断或移位溢出问题）。
+	return c.shards[hashedKey%uint64(len(c.shards))]
 }
 
 func (c *cache[K, V]) Clear() {

@@ -31,7 +31,7 @@ func (s *WSSource) ReadEvent(ctx context.Context) ([]byte, error) {
 // Close releases the WebSocket connection.
 func (s *WSSource) Close() error {
 	if s.reader != nil {
-		s.reader.Close()
+		_ = s.reader.Close()
 	}
 	return nil
 }

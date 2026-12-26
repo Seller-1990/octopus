@@ -53,6 +53,19 @@
   --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
   --tracking-normal: 0em;
   --spacing: 0.25rem;
+
+  --outcome-cancel-fg: #475467;
+  --outcome-cancel-bg: #f1f5f9;
+  --outcome-timeout-fg: #92400e;
+  --outcome-timeout-bg: #fef3c7;
+  --outcome-fail-fg: #b42318;
+  --outcome-fail-bg: #fee2e2;
+  --outcome-pending-fg: #334155;
+  --outcome-pending-bg: #e2e8f0;
+  --outcome-success-fg: #166534;
+  --outcome-success-bg: #dcfce7;
+  --outcome-badge-fail-bg: #b42318;
+  --outcome-badge-fail-fg: #ffffff;
 }
 
 html.dark,
@@ -104,6 +117,19 @@ html.dark,
   --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 4px 6px -1px hsl(0 0% 0% / 0.10);
   --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 8px 10px -1px hsl(0 0% 0% / 0.10);
   --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
+
+  --outcome-cancel-fg: #cbd5e1;
+  --outcome-cancel-bg: #3f4756;
+  --outcome-timeout-fg: #fcd34d;
+  --outcome-timeout-bg: #5c3a12;
+  --outcome-fail-fg: #fca5a5;
+  --outcome-fail-bg: #5c2320;
+  --outcome-pending-fg: #cbd5e1;
+  --outcome-pending-bg: #334155;
+  --outcome-success-fg: #86efac;
+  --outcome-success-bg: #1e462a;
+  --outcome-badge-fail-bg: #b91c1c;
+  --outcome-badge-fail-fg: #ffffff;
 }
 
 @theme inline {
@@ -155,6 +181,29 @@ html.dark,
   --shadow-2xl: var(--shadow-2xl);
 }
 
+.outcome-badge-cancel,
+.outcome-badge-timeout,
+.outcome-badge-pending,
+.outcome-badge-success {
+  color: var(--outcome-fg);
+  background-color: var(--outcome-bg);
+}
+
+.outcome-badge-cancel { --outcome-fg: var(--outcome-cancel-fg); --outcome-bg: var(--outcome-cancel-bg); }
+.outcome-badge-timeout { --outcome-fg: var(--outcome-timeout-fg); --outcome-bg: var(--outcome-timeout-bg); }
+.outcome-badge-pending { --outcome-fg: var(--outcome-pending-fg); --outcome-bg: var(--outcome-pending-bg); }
+.outcome-badge-success { --outcome-fg: var(--outcome-success-fg); --outcome-bg: var(--outcome-success-bg); }
+
+.outcome-badge-fail {
+  color: var(--outcome-badge-fail-fg);
+  background-color: var(--outcome-badge-fail-bg);
+}
+
+.outcome-soft-cancel { color: var(--outcome-cancel-fg); background-color: var(--outcome-cancel-bg); }
+.outcome-soft-timeout { color: var(--outcome-timeout-fg); background-color: var(--outcome-timeout-bg); }
+.outcome-soft-fail { color: var(--outcome-fail-fg); background-color: var(--outcome-fail-bg); }
+.outcome-soft-pending { color: var(--outcome-pending-fg); background-color: var(--outcome-pending-bg); }
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -191,5 +240,16 @@ html.dark,
     background: radial-gradient(circle at 60% 40%, oklch(0.82 0.03 200) 0%, transparent 70%);
     bottom: 10%;
     left: 5%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

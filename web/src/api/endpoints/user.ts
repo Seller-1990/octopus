@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { apiClient, setAuthStoreGetter } from '../client';
+import { clearQueryCache } from '../query-cache';
 import { logger } from '@/lib/logger';
 
 /**
@@ -127,6 +128,7 @@ export const useAuthStore = create<AuthState>()(
                     expireAt: null,
                     isLoading: false
                 });
+                clearQueryCache();
             }
         }),
         {

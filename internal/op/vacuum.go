@@ -2,6 +2,10 @@ package op
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
+	"sync"
+	"sync/atomic"
 
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/utils/log"
@@ -14,6 +18,37 @@ const vacuumFreeListRatioThreshold = 0.25
 // vacuumMinDBBytes 库体积低于该值时不回收：小库回收收益有限，
 // 且避免新装实例在启动初期做无谓的 VACUUM。
 const vacuumMinDBBytes = 64 << 20
+
+// maintenanceMu 进程级维护互斥锁，保证同一时刻只有一个 VACUUM/checkpoint 流程
+// 占着 SQLite 独占写锁；同时导出给同步侧避让维护窗口使用。
+var maintenanceMu sync.Mutex
+var maintenanceOwner atomic.Int32
+
+// LockMaintenance 获取进程级维护锁，供 VACUUM 及其他需要独占 SQLite 的维护操作串行化。
+func LockMaintenance() {
+	maintenanceMu.Lock()
+	maintenanceOwner.Store(1)
+}
+
+// UnlockMaintenance 释放进程级维护锁。
+func UnlockMaintenance() {
+	maintenanceOwner.Store(0)
+	maintenanceMu.Unlock()
+}
+
+// TryAcquireMaintenance 非阻塞地获取进程级维护锁；获取成功返回 true，调用方须在结束后调用 UnlockMaintenance。
+func TryAcquireMaintenance() bool {
+	if !maintenanceMu.TryLock() {
+		return false
+	}
+	maintenanceOwner.Store(1)
+	return true
+}
+
+// IsMaintenanceRunning 报告当前是否有维护操作持有进程级维护锁。
+func IsMaintenanceRunning() bool {
+	return maintenanceOwner.Load() != 0
+}
 
 // DBVacuumIfNeeded 检查 SQLite 文件高水位并在超过阈值时执行 VACUUM。
 //
@@ -36,6 +71,9 @@ func DBVacuumIfNeeded(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
+	LockMaintenance()
+	defer UnlockMaintenance()
+
 	sqlDB, err := db.GetDB().DB()
 	if err != nil {
 		return false, err
@@ -44,7 +82,7 @@ func DBVacuumIfNeeded(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	var pageCount, freeListCount, pageSize int64
 	if err := conn.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pageCount); err != nil {
@@ -70,17 +108,56 @@ func DBVacuumIfNeeded(ctx context.Context) (bool, error) {
 
 	log.Infof("db vacuum starting: size=%dMB free_pages=%d (%.1f%%), reclaimable=%dMB",
 		dbBytes>>20, freeListCount, ratio*100, freeBytes>>20)
+	var originalTempStore int
+	if err := conn.QueryRowContext(ctx, "PRAGMA temp_store").Scan(&originalTempStore); err != nil {
+		return false, err
+	}
 	if _, err := conn.ExecContext(ctx, "PRAGMA temp_store=FILE"); err != nil {
 		return false, err
+	}
+	defer func() {
+		if _, restoreErr := conn.ExecContext(context.Background(), fmt.Sprintf("PRAGMA temp_store=%d", originalTempStore)); restoreErr != nil {
+			log.Warnf("db vacuum failed to restore temp_store=%d: %v", originalTempStore, restoreErr)
+		}
+	}()
+	// 先做非阻塞 PASSIVE checkpoint 检查活跃 reader：有 reader 占住旧 WAL 帧时
+	// 立刻报 busy，不让 VACUUM 在忙时做无用重活，也不谎报 checkpoint 成功。
+	var busy, logFrame, checkpointed int
+	if err := queryCheckpointResult(ctx, conn, "PASSIVE", &busy, &logFrame, &checkpointed); err != nil {
+		return false, err
+	}
+	if busy != 0 {
+		return false, fmt.Errorf("db vacuum checkpoint busy=%d (log=%d, checkpointed=%d): WAL not truncated", busy, logFrame, checkpointed)
 	}
 	if _, err := conn.ExecContext(ctx, "VACUUM"); err != nil {
 		return false, err
 	}
 	// WAL 文件不会自动收缩：VACUUM 的回写先经 -wal 落盘，不做 TRUNCATE
 	// checkpoint 的话文件回收会被 WAL 高水位抵消大半。
-	if _, err := conn.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+	if err := queryCheckpointResult(ctx, conn, "TRUNCATE", &busy, &logFrame, &checkpointed); err != nil {
 		return false, err
+	}
+	if busy != 0 {
+		return false, fmt.Errorf("db vacuum checkpoint busy=%d (log=%d, checkpointed=%d): WAL not truncated", busy, logFrame, checkpointed)
 	}
 	log.Infof("db vacuum finished")
 	return true, nil
+}
+
+func queryCheckpointResult(ctx context.Context, conn *sql.Conn, mode string, busy, logFrame, checkpointed *int) error {
+	rows, err := conn.QueryContext(ctx, "PRAGMA wal_checkpoint("+mode+")")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return fmt.Errorf("db vacuum checkpoint returned no result")
+	}
+	if err := rows.Scan(busy, logFrame, checkpointed); err != nil {
+		return err
+	}
+	return rows.Close()
 }

@@ -199,8 +199,8 @@ func (st *RequestState) cacheKey(prompt string) string {
 		[]string{promptVersion, prompt, strings.Join(modelChain(st.cfg), ",")},
 		identities(st.refs)...,
 	) {
-		fmt.Fprintf(h, "%d:", len(field))
-		io.WriteString(h, field)
+		_, _ = fmt.Fprintf(h, "%d:", len(field))
+		_, _ = io.WriteString(h, field)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

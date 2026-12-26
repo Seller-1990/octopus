@@ -75,6 +75,10 @@ type StreamConfig struct {
 	OnFirstToken func()                                            // Called when first payload written
 	OnFinish     func(ctx context.Context, rawStream []byte) error // Called on stream end
 
+	// Observe 可选：在原始 chunk 成功写给客户端后同步调用（旁路观察，返回值忽略）。
+	// 用于直通流按增量做指标统计，避免整流缓存后再回放。chunk 切片只在调用期间有效。
+	Observe func(ctx context.Context, chunk []byte)
+
 	// Passthrough-specific
 	BufferRawStream bool                // Enable raw stream buffering for metrics
 	TerminalEvents  map[string]struct{} // Protocol terminal events for early completion
@@ -176,7 +180,7 @@ func (p *StreamProcessor) Run() error {
 	// 退出顺序（defer LIFO）：先取消读 ctx，再 Close。WS Source 的 Close 会把
 	// 连接归还连接池，必须先取消让在途的 conn.Read(ctx) 尽快醒来；取消传播
 	// 窗口内的连接安全由 wsUpstreamReader.Close 的在途读标记兜底（弃用不回池）。
-	defer p.config.Source.Close()
+	defer func() { _ = p.config.Source.Close() }()
 	defer readCancel()
 
 	type readResult struct {
@@ -337,6 +341,9 @@ func (p *StreamProcessor) processEvent(data []byte) error {
 
 	if !commentOnlyPassthrough {
 		p.payloadWritten = true
+	}
+	if p.config.Observe != nil {
+		p.config.Observe(p.config.Context, output)
 	}
 	p.config.Writer.Flush()
 	return nil

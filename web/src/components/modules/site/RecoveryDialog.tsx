@@ -235,6 +235,7 @@ export function RecoveryDialog({
                     <AlertDialogFooter>
                         <AlertDialogCancel>{t('cancel')}</AlertDialogCancel>
                         <AlertDialogAction
+                            kind="delete"
                             className="bg-destructive text-white hover:bg-destructive/90"
                             onClick={runConfirmedAction}
                             disabled={

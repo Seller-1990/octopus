@@ -33,8 +33,8 @@ func TestResponsesCompactRejectsBlankPreviousResponseID(t *testing.T) {
 
 func TestWSUpstreamReaderStopsAfterSemanticErrorFrame(t *testing.T) {
 	clientConn, serverConn := newTestWSConnPair(t)
-	defer clientConn.CloseNow()
-	defer serverConn.CloseNow()
+	defer func() { _ = clientConn.CloseNow() }()
+	defer func() { _ = serverConn.CloseNow() }()
 	ctx := context.Background()
 	if err := serverConn.Write(ctx, websocket.MessageText, []byte(`{"type":"error","error":{"message":"failed"}}`)); err != nil {
 		t.Fatalf("write error frame: %v", err)

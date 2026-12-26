@@ -715,7 +715,7 @@ func prepareMetAPIImportedGroups(accountID int, groups []model.SiteUserGroup) []
 			SiteAccountID:   accountID,
 			GroupKey:        groupKey,
 			Name:            model.NormalizeSiteGroupName(groupKey, group.Name),
-			RawPayload:      strings.TrimSpace(group.RawPayload),
+			RawPayload:      "",
 			MultiplierKnown: &known,
 		}
 	}

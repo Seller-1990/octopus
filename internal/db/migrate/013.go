@@ -42,7 +42,7 @@ func migrateRelayLogPerf(db *gorm.DB) error {
 	}
 
 	start := time.Now()
-	log.Infow("migration.relay_logs_perf.start", "dialect", db.Dialector.Name())
+	log.Infow("migration.relay_logs_perf.start", "dialect", db.Name())
 	if err := ensureRelayLogSuccessColumn(db); err != nil {
 		log.Errorw("migration.relay_logs_perf.failed", "duration", time.Since(start).String(), "step", "ensure_column", "error", err.Error())
 		return err
@@ -70,7 +70,7 @@ func ensureRelayLogSuccessColumn(db *gorm.DB) error {
 	if hasRelayLogColumn(db, "success") {
 		return nil
 	}
-	dialect := db.Dialector.Name()
+	dialect := db.Name()
 	log.Infow("migration.relay_logs_perf.add_column", "column", "success", "dialect", dialect)
 	if dialect == "sqlite" {
 		return db.Exec("ALTER TABLE relay_logs ADD COLUMN success numeric NOT NULL DEFAULT false").Error
@@ -83,7 +83,7 @@ func ensureRelayLogSuccessColumn(db *gorm.DB) error {
 // 全部新加的列默认就是 false，而 success=false 的失败行不需要再写一次，
 // 所以子查询只命中 "该翻而未翻" 的行；这让重跑/重启完全等价于 no-op。
 func backfillRelayLogSuccess(db *gorm.DB) error {
-	if db.Dialector.Name() == "sqlite" {
+	if db.Name() == "sqlite" {
 		return backfillRelayLogSuccessSQLite(db)
 	}
 	return backfillRelayLogSuccessOther(db)
@@ -152,7 +152,7 @@ func hasRelayLogColumn(db *gorm.DB, column string) bool {
 	if db == nil || strings.TrimSpace(column) == "" {
 		return false
 	}
-	if db.Dialector != nil && db.Dialector.Name() == "sqlite" {
+	if db.Dialector != nil && db.Name() == "sqlite" {
 		var name string
 		_ = db.Raw("SELECT name FROM pragma_table_info('relay_logs') WHERE name = ? LIMIT 1", column).Scan(&name).Error
 		return name == column

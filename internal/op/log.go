@@ -150,10 +150,6 @@ func flushPendingWithRetry(ctx context.Context, flush func(context.Context, int)
 	return err
 }
 
-func flushRelayLogPendingWithRetry(ctx context.Context) error {
-	return flushPendingWithRetry(ctx, relayLogFlushPendingBatch, relayLogBatchSize)
-}
-
 func enqueueRelayLogPending(
 	ctx context.Context,
 	relayLog model.RelayLog,

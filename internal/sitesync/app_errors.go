@@ -3,9 +3,11 @@ package sitesync
 import (
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/apperror"
 	"github.com/bestruirui/octopus/internal/model"
+	"github.com/bestruirui/octopus/internal/utils/httputil"
 )
 
 const (
@@ -89,8 +91,14 @@ func newSiteHTTPError(statusCode int, message string) *apperror.Error {
 
 func newSiteHTTPErrorWithHeader(statusCode int, message string, header http.Header) *apperror.Error {
 	err := newSiteHTTPError(statusCode, message)
-	if retryAfter := parseSiteRetryAfter(header.Get("Retry-After")); retryAfter > 0 {
-		err.WithParam("retryAfterMillis", retryAfter.Milliseconds())
+	readRetryDelay := func() time.Duration {
+		return httputil.ParseRetryAfter(header.Get("Retry-After"), time.Now(), 60*time.Second)
+	}
+	if retryAfter := readRetryDelay(); retryAfter > 0 {
+		_ = err.WithParam("retryAfterMillis", retryAfter.Milliseconds())
+	}
+	if raw := header.Get("Retry-After"); raw != "" {
+		_ = err.WithParam("retryAfterHeader", raw)
 	}
 	return err
 }

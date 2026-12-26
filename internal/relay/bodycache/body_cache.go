@@ -69,7 +69,7 @@ func New(r io.ReadCloser) (*BodyCache, error) {
 	if r == nil {
 		return nil, errors.New("nil body reader")
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 
 	maxBytes := BodyMaxBytesFromEnv()
 	thresholdBytes := MemoryThresholdBytesFromEnv()

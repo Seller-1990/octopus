@@ -417,7 +417,7 @@ func (m *RelayMetrics) SaveOutcomeWithChannelStats(
 	channelID, channelName := finalChannel(attempts)
 	op.StatsTotalUpdate(globalStats)
 	op.StatsHourlyUpdate(globalStats)
-	op.StatsDailyUpdate(context.Background(), globalStats)
+	_ = op.StatsDailyUpdate(context.Background(), globalStats)
 	op.StatsAPIKeyUpdate(m.APIKeyID, globalStats)
 	if outcome == model.RequestOutcomeSuccess {
 		// 配额是持久化副作用：客户端收完响应即断连时请求 ctx 已取消，
@@ -470,11 +470,10 @@ func (m *RelayMetrics) SaveOutcomeWithChannelStats(
 			"attempts", len(attempts),
 			"ws", m.UsedWS,
 		}
-		if outcome == model.RequestOutcomeSuccess {
+		switch outcome {
+		case model.RequestOutcomeSuccess, model.RequestOutcomeClientCanceled:
 			log.Infow("relay.complete", fields...)
-		} else if outcome == model.RequestOutcomeClientCanceled {
-			log.Infow("relay.complete", fields...)
-		} else {
+		default:
 			log.Warnw("relay.complete", fields...)
 		}
 	}

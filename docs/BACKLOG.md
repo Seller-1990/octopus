@@ -7,34 +7,17 @@
 
 | ID | 来源 | 位置 | 等级 | 问题与下一步 |
 |---|---|---|---|---|
-| C250913-01 | 第三轮·性能 | `internal/utils/tokenizer` + `relay.go:1445` + `inbound/anthropic/messages.go` | P1 | 同一文本每请求过两遍 BPE 计数（结果仅在上游不回 usage 时被消费）。改为惰性：仅 usage 缺失时计算 + 按 body 哈希缓存 |
-| C250913-02 | 第三轮·反驳 | `catalog_provision_tx.go:114`、`client/http.go` | P1 | 流式请求对上游静默挂死无超时兜底（自动建组 FirstTokenTimeOut 默认 0、无读超时）。给自动建组非零默认 + StreamProcessor 加流内不活跃上限 |
-| C250913-03 | 第三轮·反驳 | `op/apikey.go:238`、`op/log.go:159` | P1 | 成功路径同步配额写 + 队列满同步回压在 SQLite 单写者下放大写拥塞。配额改内存脏缓存+周期落库（对齐 ChannelKeyRecordUse 模式）；回压刷库改有界重试 |
-| B250913-07/08 | 晚间 | `db/migrate/003/004/006/007.go` | P2 | MySQL TEXT DEFAULT 与 PG DATETIME（004.go:45 在 PG 必炸、启动失败）。**仅多数据库部署相关；未来迁 PG 前必须先修** |
-| C250913-04 | 第三轮·数据 | `op/usage_aggregate.go:194-211` | P3 | 聚合 identity 行名称固化：实体改名后聚合快照永久挂旧名。identity 行 OnConflict 时追加 DoUpdates 更新名称列 |
-| C250913-05 | 第三轮·逻辑 | `op/site_pricing.go:325` | P2 | F01 修复只堵新增：存量污染行（manual_override=true 且 known=true 且 multiplier=0）持续生效并可经备份传播。一次性迁移或管理面待复核清单 |
-| C250913-06 | 第三轮·数据 | `sitesync/pricing.go:56-63` | P3 | 错误信封（200+success:false）会误清报价 last_error（观测性）。行 56 前校验 success 信封（复用 balance.go 的 isValidUserSelfPayload 模式） |
-| B250913-13 | 晚间 | `sitesync/project.go:796-814` | P3 | rewriteManagedGroupItemsForAccount 逐条 Count+Update，大账号数百次单条 SQL。批量查重 + IN 更新 |
 | C250913-07 | 第三轮·前端 | `site-channel/index.tsx`、`site/index.tsx` | P2 | **部分完成**：文件级三拆已落地（HistorySummary.tsx、TableView.tsx、UnifiedCompletionDialog.tsx，index.tsx 3191→2141 行，-33%，tsc/lint 验证）；**剩余**：SiteAccountPanel 的 4 个对话框状态拆分 + useModelEditing hook、site/index.tsx 的 Import/Archived/Delete 对话框与 useSiteActions/useSiteInventory。剩余部分是状态与 JSX 的咬合体，需交互回归验证支撑，不宜盲改——plan 见第三轮前端对抗者报告原文 |
-| C250913-08 | 第三轮·外行 | 多处 | P3 | 重复实现收敛：模型名拆分三套、TLS 指纹校验两份、Retry-After 解析两份、crud_errors 三胞胎、渠道后处理 goroutine 双份、27 处手写 parseIDParam；`model`/`dbmodel` 包别名同包分裂（relay/op）一次性统一 |
-| C250913-09 | 第三轮·外行 | `handlers/channel.go:101-120` vs `op/channel.go:75-91` | P2 | 渠道代理模式校验 handler/op 各抄一遍（改一处不生效的静默 bug 源）。删 handler 侧，靠 op 层 apperror 带状态码 |
 | C250913-10 | 第三轮·本质 | `op/` 27.9k 行 | P3 | **declined（有据缓拆）**：实测依赖级联——backup 系需导出 12 个生产私有符号（含 apiKeyIDMap 缓存内部、usageAggregate 聚合内部）+6 个测试 helper；verification 与 op 双向耦合（site.go 账号删除路径调 3 个 verification 函数，拆出即成环，只能回调反转并引入未注册 no-op 弱点）。拆分会导出 op 缓存内部、破坏封装，且直插计费/账号删除关键路径——违反反过度工程立场。**重启条件**：若未来拆分，应先抽缓存层（13 个包级 cache 实例的单一所有权）再搬子域 |
-| C250913-11 | 第三轮·前端 | `site-channel/index.tsx:1150-1252` | P3 | `site-channel-model` 跳转全套死代码（无 requestJump 调用者）或接上或删除；内含「弹窗打开期间分组筛选被锁死」隐患 |
-| C250913-12 | 第三轮·性能 | `site/index.tsx:2229`、`site.ts:564-575` | P3 | 站点页无虚拟化 + 每展开账号一个 30s checkin-logs 轮询。改为进入视口才 enabled 或降频 |
-| B250913-15 | 晚间 | `update/update.go:131-148` | P3 | zip 自更新失败可致进程半挂且更新通道永久闭锁（仅用自更新功能时相关） |
-| C250913-13 | 第三轮·性能 | `site_pricing.go:478`、`catalog.go:1122` | P3 | `LOWER(model_name)` 包列索引失效。归一化小写生成列或 COLLATE NOCASE |
-| C250913-14 | 第三轮·性能 | `processor.go:274-276` | P3 | transform 模式每 chunk 重跑 SSE 解析做终态检测（inbound 适配器本知情）。廉价子串预筛或适配器打终态标记 |
 | LEGACY-250905-F05 | 09-05 报告 | 公开入口（login 等） | P2 | 认证前无界解码正文。未复核——检查公开路由是否套 MaxBytesReader |
 | LEGACY-250905-F08 | 09-05 报告 | `op/stats.go` getter | P3 | 统计 getter 写零值可覆盖并发累计。未复核 |
 | LEGACY-250905-F10 | 09-05 报告 | 回溯正则 | P3 | 正则无执行预算。未复核 |
-| LEGACY-250905-F11 | 09-05 报告 | `helper/fetch.go` 分页 | P3 | 分页无总量边界（死循环部分已由 43c9000 修复，总量上限未修） |
 | GATE-260919-01 | 门禁上线 | `golangci-lint run`（.golangci.yml standard 集） | P3 | 存量 lint 告警基线 84 条（errcheck 50 / staticcheck 20 / unused 11 / ineffassign 3，2026-09-19 实测）。CI 只阻断增量（--new-from-rev），本条登记存量债：改到相关文件时顺手清零其内存量告警，禁止用 //nolint 豁免绕过 |
 | GATE-260919-02 | 门禁上线·本地 ocr 评审 | `internal/globalprice/presets.go` | P3 | 生成的文件（`Code generated ... DO NOT EDIT`）被门禁落地的 gofmt 手工修了列对齐——下次跑 `scripts/updatePrice.py` 重新生成时会丢格式修复，CI gofmt 检查将红。修 generator（输出前后各跑 gofmt）或在生成脚本里内置 gofmt 步骤 |
 | LEGACY-250905-F13/14/15 | 09-05 报告 | `transformer/outbound/gemini` | P2 | Gemini 协议三项：数组 system 丢失/并行工具拆错 choice/流式丢图。未复核——outbound 已有 MultipleContent/systemInstruction/inlineData 处理，需逐项构造反例裁定 |
 | LEGACY-250905-F16 | 09-05 报告 | relay 流式 | P3 | 上游心跳被当作首 token。未复核 |
 | LEGACY-250905-F17 | 09-05 报告 | passthrough 读失败 | P2 | 读失败丢已收到的 usage。未复核 |
 | LEGACY-250905-F18 | 09-05 报告 | relay 流终态 | P2 | 无语义终态的 EOF 被记为成功（与 C250913 后端对抗者 N2 相互印证，确认存活） |
-| LEGACY-250905-F19 | 09-05 报告 | 前端身份切换 | P2 | 退出/切换身份后复用旧私有缓存。未复核（未见 queryClient.clear 调用） |
 | LEGACY-250905-F21 | 09-05 报告 | 前端并发 mutation | P3 | 并发 mutation 遗留行级 pending。未复核 |
 | LEGACY-250905-F22 | 09-05 报告 | 前端 trackedIds | P3 | 随日志页会话无界增长。未复核 |
 | LEGACY-250905-F23 | 09-05 报告 | 尝试详情 SSE | P3 | 断线后静默停止。未复核 |
@@ -103,3 +86,6 @@
 | C250913-12 | 站点签到历史轮询 30s→5min | 0420e25 |
 | C250913-08 | 重复实现收敛：TLS 权威/crud 三合一/后处理提取/模型拆分/Retry-After 下沉/URL 校验合并/StreamWriter 别名/UpstreamReader 删除/parseIDParam 24 处/余额格式化 | 880d29c..59b0a99 |
 | C250913-07（部分） | site-channel 文件级三拆（-33%） | d7c8fc4..a228202 |
+| LEGACY-250905-F19 | 登出时清空 React Query 缓存（queryClient.clear()）防旧身份私有数据复用（PR-09） | d29a8fa6 |
+| C250913-13 | `LOWER()` 表达式索引迁移（4 个索引）+ CatalogSync 批量预取差量写入 | 12370c2a |
+| LEGACY-250905-F11 | 模型拉取分页硬上限（maxFetchPages=100、maxFetchedModels=200000）与单页限读/超时 | 44c934f6 |

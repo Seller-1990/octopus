@@ -42,16 +42,16 @@ func CloudflareRetryAfter(err error) time.Duration {
 func newCloudflareProtectionError(statusCode int, header http.Header) *CloudflareProtectionError {
 	return &CloudflareProtectionError{
 		StatusCode: statusCode,
-		RetryAfter: parseSiteRetryAfter(header.Get("Retry-After")),
+		RetryAfter: httputil.ParseRetryAfter(header.Get("Retry-After"), time.Now(), 60*time.Second),
 		Message:    "站点触发 Cloudflare 保护，请稍后重试，或手动访问站点完成验证/联系站点管理员放行",
 	}
 }
 
 func parseSiteRetryAfter(header string) time.Duration {
-	return httputil.ParseRetryAfter(header, time.Now(), 60*time.Second)
+	return httputil.ParseRetryAfter(header, time.Now(), maxRateLimitCooldown)
 }
 
 func siteErrorRetryAfter(err error) time.Duration {
 	millis := anyToInt64(apperror.Params(err)["retryAfterMillis"])
-	return httputil.BoundRetryAfter(time.Duration(millis)*time.Millisecond, 60*time.Second)
+	return httputil.BoundRetryAfter(time.Duration(millis)*time.Millisecond, maxRateLimitCooldown)
 }

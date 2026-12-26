@@ -58,7 +58,6 @@ func fetchManagementGroups(ctx context.Context, siteRecord *model.Site, account 
 			key := model.NormalizeSiteGroupKey(group.GroupKey)
 			group.GroupKey = key
 			group.Name = model.NormalizeSiteGroupName(key, group.Name)
-			group.RawPayload = marshalRawPayload(payload)
 			seen[key] = group
 		}
 	}
@@ -130,10 +129,6 @@ func fetchSub2APIGroups(ctx context.Context, siteRecord *model.Site, account *mo
 		}
 		items := parseGroupItemsFromAny(data)
 		if len(items) > 0 {
-			rawPayload := marshalRawPayload(payload)
-			for index := range items {
-				items[index].RawPayload = rawPayload
-			}
 			return items, nil
 		}
 	}
@@ -260,7 +255,7 @@ func stripBearerPrefix(token string) string {
 
 func fetchModelsForSiteToken(ctx context.Context, siteRecord *model.Site, account *model.SiteAccount, token model.SiteToken) ([]string, error) {
 	if siteRecord != nil && siteRecord.Platform == model.SitePlatformSub2API {
-		return fetchSub2APIModelsForSiteToken(ctx, siteRecord, account, token)
+		return dedupedFetchSub2APIModelsForSiteToken(ctx, siteRecord, account, token)
 	}
 
 	// Normalize the token the same way projection does, so the model-fetch
@@ -356,7 +351,7 @@ func fetchManagementModels(
 	token model.SiteToken,
 	sessionFallbackFetcher func(token model.SiteToken) (siteModelFetchResult, error),
 ) (siteModelFetchResult, error) {
-	models, err := fetchModelsForSiteToken(ctx, siteRecord, account, token)
+	models, err := dedupedFetchModelsForSiteToken(ctx, siteRecord, account, token)
 	if len(models) > 0 {
 		return siteModelFetchResult{names: models, source: siteModelSourceSync, authoritative: true, message: fmt.Sprintf("同步到 %d 个模型", len(models))}, nil
 	}
@@ -431,6 +426,23 @@ func fetchSub2APIModelsForSiteToken(ctx context.Context, siteRecord *model.Site,
 		return nil, firstErr
 	}
 	return nil, nil
+}
+
+func dedupedFetchSub2APIModelsForSiteToken(
+	ctx context.Context,
+	siteRecord *model.Site,
+	account *model.SiteAccount,
+	token model.SiteToken,
+) ([]string, error) {
+	deduper, _ := ctx.Value(modelFetchDeduperContextKey{}).(*modelFetchDeduper)
+	if deduper == nil || account == nil {
+		return fetchSub2APIModelsForSiteToken(ctx, siteRecord, account, token)
+	}
+	revisedAccount := *account
+	revisedAccount.CredentialRevision = 0
+	return deduper.fetch(ctx, siteRecord, &revisedAccount, token, func(fetchCtx context.Context) ([]string, error) {
+		return fetchSub2APIModelsForSiteToken(fetchCtx, siteRecord, account, token)
+	})
 }
 
 func buildSub2APIModelEndpointURLs(siteRecord *model.Site) []string {
