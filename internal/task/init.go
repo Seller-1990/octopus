@@ -9,6 +9,7 @@ import (
 	"github.com/bestruirui/octopus/internal/price"
 	"github.com/bestruirui/octopus/internal/site"
 	"github.com/bestruirui/octopus/internal/utils/log"
+	"github.com/bestruirui/octopus/internal/utils/shutdown"
 )
 
 const (
@@ -26,6 +27,10 @@ const (
 )
 
 func Init() {
+	shutdown.Register(func() error {
+		StopAllTasks()
+		return nil
+	})
 	priceUpdateIntervalHours, err := op.SettingGetInt(model.SettingKeyModelInfoUpdateInterval)
 	if err != nil {
 		log.Errorf("failed to get model info update interval: %v", err)
@@ -49,7 +54,7 @@ func Init() {
 		return
 	}
 	syncLLMInterval := time.Duration(syncLLMIntervalHours) * time.Hour
-	Register(string(model.SettingKeySyncLLMInterval), syncLLMInterval, true, SyncModelsTask)
+	RegisterWithTimeout(string(model.SettingKeySyncLLMInterval), syncLLMInterval, 0, 30*time.Minute, true, SyncModelsTask)
 
 	siteSyncIntervalHours, err := op.SettingGetInt(model.SettingKeySiteSyncInterval)
 	if err != nil {
@@ -57,7 +62,7 @@ func Init() {
 		return
 	}
 	siteSyncInterval := time.Duration(siteSyncIntervalHours) * time.Hour
-	Register(string(model.SettingKeySiteSyncInterval), siteSyncInterval, true, SiteSyncTask)
+	RegisterWithTimeout(string(model.SettingKeySiteSyncInterval), siteSyncInterval, 0, 60*time.Minute, true, SiteSyncTask)
 
 	siteCheckinIntervalHours, err := op.SettingGetInt(model.SettingKeySiteCheckinInterval)
 	if err != nil {
@@ -65,7 +70,7 @@ func Init() {
 		return
 	}
 	siteCheckinInterval := time.Duration(siteCheckinIntervalHours) * time.Hour
-	Register(string(model.SettingKeySiteCheckinInterval), siteCheckinInterval, true, SiteCheckinTask)
+	RegisterWithTimeout(string(model.SettingKeySiteCheckinInterval), siteCheckinInterval, 0, 60*time.Minute, true, SiteCheckinTask)
 
 	// 配额增量 write-behind 落库（C250913-03）：每成功请求不再同步 UPDATE
 	// quota_used。错相 150s 避免与 stats_save/usage_maintenance 同相抢写锁。
@@ -84,7 +89,7 @@ func Init() {
 		return
 	}
 	statsSaveInterval := time.Duration(statsSaveIntervalMinutes) * time.Minute
-	Register(TaskStatsSave, statsSaveInterval, false, op.StatsSaveDBTask)
+	RegisterWithTimeout(TaskStatsSave, statsSaveInterval, 0, 30*time.Minute, false, op.StatsSaveDBTask)
 	// 注册中继日志保存任务
 	Register(TaskRelayLogSave, time.Hour, false, func() {
 		if err := op.RelayLogSaveDBTask(context.Background()); err != nil {
@@ -107,7 +112,7 @@ func Init() {
 
 	// N2：与 stats_save（同为 10 分钟周期、同相启动）错开 90s，
 	// 避免两个周期写者每次同时抢 SQLite 写锁导致 usage 聚合整轮超时失败。
-	RegisterWithPhase(TaskUsageMaintenance, 10*time.Minute, 90*time.Second, true, UsageMaintenanceTask)
+	RegisterWithTimeout(TaskUsageMaintenance, 10*time.Minute, 90*time.Second, 5*time.Minute, true, UsageMaintenanceTask)
 	Register(TaskVerificationRetry, time.Minute, true, VerificationRetryTask)
 	// N3：每日物理清理超出保留期的终态验证会话/任务行
 	// （VerificationSessionCleanup 只标记不删除，行以 ~1K/日净增）。
@@ -116,8 +121,8 @@ func Init() {
 
 	// SQLite 文件高水位回收：DELETE 不缩小文件，freelist 占比超阈值才执行
 	// VACUUM（独占写锁）。错相 5 分钟启动，避免与其他周期写者同相抢锁。
-	RegisterWithPhase(TaskDBVacuum, 24*time.Hour, 5*time.Minute, false, DBVacuumTask)
-	Register(TaskSub2APIRefresh, site.Sub2APIRefreshTaskInterval, true, Sub2APIRefreshTask)
+	RegisterWithTimeout(TaskDBVacuum, 24*time.Hour, 5*time.Minute, 30*time.Minute, false, DBVacuumTask)
+	RegisterWithTimeout(TaskSub2APIRefresh, site.Sub2APIRefreshTaskInterval, 0, 5*time.Minute, true, Sub2APIRefreshTask)
 
 	// 孤儿组成员兜底清理：正常删渠道时 channelDel 已同步删除其组成员；
 	// 这里处理历史遗留/其他路径产生的「引用不存在渠道」的脏数据。

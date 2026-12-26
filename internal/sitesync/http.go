@@ -24,6 +24,22 @@ const (
 	siteSafeReadMaxRetryDelay  = 2 * time.Second
 )
 
+// maxSiteResponseBytes 限制单次上游响应体读取上限，避免异常大响应把内存打满。
+// 定义为包内 var 便于单测按比例调小。
+var maxSiteResponseBytes = 10 << 20
+
+func readBoundedSiteResponse(body io.ReadCloser) ([]byte, error) {
+	defer func() { _ = body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(body, int64(maxSiteResponseBytes)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxSiteResponseBytes {
+		return nil, fmt.Errorf("site response body exceeds %d bytes", maxSiteResponseBytes)
+	}
+	return data, nil
+}
+
 func siteHTTPClient(ctx context.Context, siteRecord *model.Site, accounts ...*model.SiteAccount) (*http.Client, error) {
 	if siteRecord == nil {
 		return nil, fmt.Errorf("site is nil")
@@ -154,7 +170,7 @@ func requestJSON(ctx context.Context, siteRecord *model.Site, method string, req
 			if err != nil {
 				return nil, err
 			}
-			// Flatten http.Header to map[string]string for DoFingerprintedRequest
+			// Flatten http.Header to map[string]string for DoFingerprintedRequestContext
 			flatHeaders := make(map[string]string, len(req.Header))
 			for key, vals := range req.Header {
 				if len(vals) > 0 {
@@ -165,7 +181,7 @@ func requestJSON(ctx context.Context, siteRecord *model.Site, method string, req
 			if payloadBytes != nil {
 				bodyReader = bytes.NewReader(payloadBytes)
 			}
-			resp, err := client.DoFingerprintedRequest(tlsClient, req.Method, req.URL.String(), bodyReader, flatHeaders)
+			resp, err := client.DoFingerprintedRequestContext(ctx, tlsClient, req.Method, req.URL.String(), bodyReader, flatHeaders)
 			if err != nil {
 				if !shouldRetrySiteReadTransport(ctx, method, attempt, err) {
 					return nil, err
@@ -175,8 +191,7 @@ func requestJSON(ctx context.Context, siteRecord *model.Site, method string, req
 				}
 				continue
 			}
-			bodyBytes, readErr := io.ReadAll(resp.Body)
-			resp.Body.Close()
+			bodyBytes, readErr := readBoundedSiteResponse(resp.Body)
 			if readErr != nil {
 				if !shouldRetrySiteReadTransport(ctx, method, attempt, readErr) {
 					return nil, readErr
@@ -220,8 +235,7 @@ func requestJSON(ctx context.Context, siteRecord *model.Site, method string, req
 			continue
 		}
 
-		bodyBytes, readErr := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		bodyBytes, readErr := readBoundedSiteResponse(resp.Body)
 		if readErr != nil {
 			if !shouldRetrySiteReadTransport(ctx, method, attempt, readErr) {
 				return nil, readErr

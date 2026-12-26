@@ -1,6 +1,7 @@
 package task
 
 import (
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -9,9 +10,14 @@ import (
 	"github.com/bestruirui/octopus/internal/utils/safe"
 )
 
+// taskOverrunGrace 任务 fn 在配置的 ctx 超时之外再多给一段宽限期；
+// 超时后仍不返回视为失控，记录栈摘要并计数，避免永远占着 running 标志与 goroutine。
+const taskOverrunGrace = 30 * time.Second
+
 type taskEntry struct {
 	name        string
 	fn          func()
+	timeout     time.Duration
 	runOnStart  bool
 	phase       time.Duration
 	ticker      *time.Ticker
@@ -25,15 +31,48 @@ type taskEntry struct {
 }
 
 var (
-	tasks            = make(map[string]*taskEntry)
-	tasksMu          sync.RWMutex
-	schedulerStarted atomic.Bool
+	tasks               = make(map[string]*taskEntry)
+	tasksMu             sync.RWMutex
+	schedulerStarted    atomic.Bool
+	stopAllOnce         sync.Once
+	tasksStopped        atomic.Bool
+	taskOverruns        atomic.Uint64
+	taskOverrunGraceVal atomic.Int64
+	testAllowRegister   func() bool
 )
+
+func init() {
+	taskOverrunGraceVal.Store(int64(taskOverrunGrace))
+}
+
+// StopAllTasks 停止所有已注册任务的调度循环（幂等）。
+// 正在执行的 fn 不受影响，仍由其自身 ctx 控制；停止后 ticker 不再触发新任务。
+func StopAllTasks() {
+	stopAllOnce.Do(func() {
+		tasksStopped.Store(true)
+		tasksMu.Lock()
+		entries := make([]*taskEntry, 0, len(tasks))
+		for _, entry := range tasks {
+			entries = append(entries, entry)
+		}
+		tasksMu.Unlock()
+		for _, entry := range entries {
+			entry.stopOnce.Do(func() {
+				close(entry.stopCh)
+			})
+		}
+	})
+}
+
+// TaskOverrunCount 返回触发硬超时看门狗的任务执行次数。
+func TaskOverrunCount() uint64 {
+	return taskOverruns.Load()
+}
 
 // Register 注册一个定时任务
 // runOnStart: 是否在启动时立即执行一次
 func Register(name string, interval time.Duration, runOnStart bool, fn func()) {
-	registerTask(name, interval, 0, runOnStart, fn)
+	registerTask(name, interval, 0, 0, runOnStart, fn)
 }
 
 // RegisterWithPhase 注册带相位偏移的定时任务：首个 ticker 事件延后 phase
@@ -41,20 +80,32 @@ func Register(name string, interval time.Duration, runOnStart bool, fn func()) {
 // SQLite 写锁（N2：stats_save 与 usage_maintenance 同为 10 分钟且同相，
 // 观测到 usage 聚合每轮 busy_timeout 超时失败）。
 func RegisterWithPhase(name string, interval, phase time.Duration, runOnStart bool, fn func()) {
-	registerTask(name, interval, phase, runOnStart, fn)
+	registerTask(name, interval, phase, 0, runOnStart, fn)
 }
 
-func registerTask(name string, interval, phase time.Duration, runOnStart bool, fn func()) {
+// RegisterWithTimeout 注册带执行超时预算的定时任务，超时预算同时驱动看门狗的硬超时判定。
+func RegisterWithTimeout(name string, interval, phase, timeout time.Duration, runOnStart bool, fn func()) {
+	registerTask(name, interval, phase, timeout, runOnStart, fn)
+}
+
+func registerTask(name string, interval, phase, timeout time.Duration, runOnStart bool, fn func()) {
 	tasksMu.Lock()
+	stopped := tasksStopped.Load()
+	registerAllowed := !stopped && (testAllowRegister == nil || testAllowRegister())
 	if _, exists := tasks[name]; exists {
 		tasksMu.Unlock()
 		log.Warnf("task %s already registered, skipping", name)
+		return
+	}
+	if !registerAllowed {
+		tasksMu.Unlock()
 		return
 	}
 
 	entry := &taskEntry{
 		name:       name,
 		fn:         fn,
+		timeout:    timeout,
 		runOnStart: runOnStart,
 		phase:      phase,
 		stopCh:     make(chan struct{}),
@@ -65,6 +116,12 @@ func registerTask(name string, interval, phase time.Duration, runOnStart bool, f
 	tasks[name] = entry
 	tasksMu.Unlock()
 
+	if stopped {
+		entry.stopOnce.Do(func() {
+			close(entry.stopCh)
+		})
+		return
+	}
 	if schedulerStarted.Load() {
 		startTaskLoop(entry)
 	}
@@ -100,6 +157,12 @@ func RUN() {
 }
 
 func startScheduler() {
+	tasksMu.RLock()
+	allowed := !tasksStopped.Load() && (testAllowRegister == nil || testAllowRegister())
+	tasksMu.RUnlock()
+	if !allowed {
+		return
+	}
 	schedulerStarted.Store(true)
 	tasksMu.RLock()
 	for _, entry := range tasks {
@@ -180,6 +243,35 @@ func triggerTask(entry *taskEntry, trigger string) {
 	}
 	safe.Go("task-exec:"+entry.name+":"+trigger, func() {
 		defer entry.running.Store(false)
-		entry.fn()
+		runTaskFn(entry, trigger)
 	})
+}
+
+func runTaskFn(entry *taskEntry, trigger string) {
+	if entry.timeout <= 0 {
+		entry.fn()
+		return
+	}
+	grace := time.Duration(taskOverrunGraceVal.Load())
+	deadline := time.NewTimer(entry.timeout + grace)
+	defer deadline.Stop()
+	done := make(chan struct{})
+	go func() {
+		entry.fn()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return
+	case <-deadline.C:
+		taskOverruns.Add(1)
+		log.Errorf("task %s overrun (trigger=%s, timeout=%s, grace=%s): fn did not return; goroutine stack summary:\n%s",
+			entry.name, trigger, entry.timeout, grace, goroutineStackSummary())
+	}
+}
+
+func goroutineStackSummary() string {
+	buf := make([]byte, 16<<10)
+	n := runtime.Stack(buf, false)
+	return string(buf[:n])
 }

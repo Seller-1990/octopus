@@ -2,11 +2,14 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"github.com/bestruirui/octopus/internal/model"
 	"io"
 	"net/http"
 	"sort"
+	"sync"
+
+	"github.com/bestruirui/octopus/internal/model"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	tls_client "github.com/bogdanfinn/tls-client"
@@ -102,6 +105,15 @@ func DoFingerprintedRequestContext(ctx context.Context, client tls_client.HttpCl
 	if err != nil {
 		return nil, err
 	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			if fResp.Body != nil {
+				_ = fResp.Body.Close()
+			}
+			return nil, err
+		}
+		fResp.Body = &contextCancelBody{ReadCloser: fResp.Body, ctx: ctx}
+	}
 
 	// Convert fhttp.Response -> net/http.Response
 	resp := &http.Response{
@@ -125,6 +137,60 @@ func DoFingerprintedRequestContext(ctx context.Context, client tls_client.HttpCl
 	}
 
 	return resp, nil
+}
+
+// contextCancelBody 让调用方在响应阶段取消 ctx 时立刻中断阻塞的读取，并关闭底层连接。
+type contextCancelBody struct {
+	io.ReadCloser
+	ctx     context.Context
+	closeMu sync.Once
+	done    chan struct{}
+}
+
+func (body *contextCancelBody) Read(data []byte) (int, error) {
+	done := body.startWatch()
+	type readResult struct {
+		n   int
+		err error
+	}
+	resultCh := make(chan readResult, 1)
+	go func() {
+		n, err := body.ReadCloser.Read(data)
+		resultCh <- readResult{n: n, err: err}
+	}()
+	select {
+	case result := <-resultCh:
+		return result.n, result.err
+	case <-body.ctx.Done():
+		_ = body.Close()
+		<-resultCh
+		return 0, body.ctx.Err()
+	case <-done:
+		return 0, errors.New("http response body closed")
+	}
+}
+
+func (body *contextCancelBody) Close() error {
+	body.closeMu.Do(func() {
+		if body.done != nil {
+			close(body.done)
+		}
+	})
+	return body.ReadCloser.Close()
+}
+
+func (body *contextCancelBody) startWatch() <-chan struct{} {
+	body.closeMu.Do(func() {
+		body.done = make(chan struct{})
+		go func() {
+			select {
+			case <-body.ctx.Done():
+				_ = body.Close()
+			case <-body.done:
+			}
+		}()
+	})
+	return body.done
 }
 
 // buildHeaderOrder returns header keys ordered in Chrome-like sequence.
