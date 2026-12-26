@@ -234,10 +234,12 @@ prepare_environment() {
 check_clean_tree() {
     if [ "${SKIP_CLEAN_TREE_CHECK:-0}" != "1" ]; then
         local dirty
-        dirty="$(git -C "${ROOT_DIR}" status --porcelain -- internal cmd main.go scripts web/src static go.mod go.sum 2>/dev/null || true)"
+        # 与 Go 工具链标记 vcs.modified 的判定保持一致（go 内部执行无路径过滤的 git status --porcelain），
+        # 否则根目录未忽略的未跟踪文件会让这里误判干净、产物却带 vcs.modified=true。
+        dirty="$(git -C "${ROOT_DIR}" status --porcelain 2>/dev/null || true)"
         if [ -n "${dirty}" ]; then
-            log_error "Working tree has uncommitted changes; refusing to build."
-            log_error "Commit or stash them first, or set SKIP_CLEAN_TREE_CHECK=1 for local debug builds."
+            log_error "Working tree has uncommitted or untracked non-ignored files; refusing to build."
+            log_error "Commit/stash them or clean non-ignored untracked files first; set SKIP_CLEAN_TREE_CHECK=1 for local debug builds."
             log_error "Dirty paths: $(echo "${dirty}" | head -5 | tr '\n' ' ')"
             return 1
         fi
