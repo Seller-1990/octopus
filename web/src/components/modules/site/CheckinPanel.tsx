@@ -23,6 +23,11 @@ import {
   type CheckinActiveFilterStatus,
   type CheckinFilterStatus,
 } from "./checkin-status";
+import {
+  filterActiveState,
+  resolveAllChipState,
+  type CheckinFilterSelection,
+} from "./checkin-filter";
 import type { BatchFailureCategory } from "./batch-failure";
 
 const FAILURE_FILTERS: Array<{
@@ -56,6 +61,8 @@ function filterTone(status: CheckinFilterStatus, active: boolean) {
         return "border-amber-500/30 bg-amber-500 text-white";
       case "sync_failed":
         return "border-destructive/30 bg-destructive text-white";
+      case "enabled":
+        return "border-primary/30 bg-primary text-primary-foreground";
       case "all":
       default:
         return "border-primary/30 bg-primary text-primary-foreground";
@@ -77,6 +84,8 @@ function filterTone(status: CheckinFilterStatus, active: boolean) {
       return "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-300";
     case "sync_failed":
       return "border-destructive/20 bg-destructive/10 text-destructive";
+    case "enabled":
+      return "border-primary/20 bg-primary/10 text-primary";
     case "all":
     default:
       return "border-border bg-background text-foreground";
@@ -196,6 +205,7 @@ export function CheckinPanel({
   onClearFilters,
   activeFilterStatuses,
   onFilterChange,
+  filterSelection,
   failureFilterCounts,
   activeFailureFilters,
   onFailureFilterChange,
@@ -221,6 +231,7 @@ export function CheckinPanel({
   onClearFilters: () => void;
   activeFilterStatuses: CheckinActiveFilterStatus[];
   onFilterChange: (status: CheckinFilterStatus) => void;
+  filterSelection: CheckinFilterSelection;
   failureFilterCounts: Record<BatchFailureCategory, number>;
   activeFailureFilters: BatchFailureCategory[];
   onFailureFilterChange: (category: BatchFailureCategory) => void;
@@ -286,6 +297,9 @@ export function CheckinPanel({
 
   const isSyncFailedActive = activeFilterStatuses.includes("sync_failed") || activeSyncFailureFilters.length > 0;
   const isCheckinFailedActive = activeFilterStatuses.includes("failed") || activeFailureFilters.length > 0;
+  const siteAllActive = resolveAllChipState("site", filterSelection);
+  const checkinAllActive = resolveAllChipState("checkin", filterSelection);
+  const enabledActive = filterActiveState("enabled", filterSelection);
 
   function handleSyncFailedToggle() {
     if (isSyncFailedActive) {
@@ -385,28 +399,26 @@ export function CheckinPanel({
           {/* Site dimension */}
           <FilterChip
             label={`站点 ${sites?.length ?? 0}`}
-            active={
-              activeFilterStatuses.length === 0 &&
-              activeFailureFilters.length === 0 &&
-              activeSyncFailureFilters.length === 0
-            }
-            onClick={() => onFilterChange("all")}
+            active={siteAllActive}
+            onClick={() => onFilterChange("site_all")}
           />
           <FilterChip
             label={`启用 ${enabledCount}`}
-            active={false}
+            active={enabledActive}
+            onClick={() => onFilterChange("enabled")}
+            tone={filterTone("enabled", enabledActive)}
           />
           <FilterChip
             label={`禁用 ${disabledCount}`}
-            active={activeFilterStatuses.includes("disabled")}
+            active={filterActiveState("disabled", filterSelection)}
             onClick={() => onFilterChange("disabled")}
-            tone={filterTone("disabled", activeFilterStatuses.includes("disabled"))}
+            tone={filterTone("disabled", filterActiveState("disabled", filterSelection))}
           />
           <FilterChip
             label={`中转 ${reserveCount}`}
-            active={activeFilterStatuses.includes("reserve")}
+            active={filterActiveState("reserve", filterSelection)}
             onClick={() => onFilterChange("reserve")}
-            tone={filterTone("reserve", activeFilterStatuses.includes("reserve"))}
+            tone={filterTone("reserve", filterActiveState("reserve", filterSelection))}
           />
           {syncFailedCount > 0 && (
             <FilterChip
@@ -424,24 +436,20 @@ export function CheckinPanel({
           {/* Checkin dimension */}
           <FilterChip
             label={`签到 ${summary.total}`}
-            active={
-              activeFilterStatuses.length === 0 &&
-              activeFailureFilters.length === 0 &&
-              activeSyncFailureFilters.length === 0
-            }
-            onClick={() => onFilterChange("all")}
+            active={checkinAllActive}
+            onClick={() => onFilterChange("checkin_all")}
           />
           <FilterChip
             label={`成功 ${summary.success}`}
-            active={activeFilterStatuses.includes("success")}
+            active={filterActiveState("success", filterSelection)}
             onClick={() => onFilterChange("success")}
-            tone={filterTone("success", activeFilterStatuses.includes("success"))}
+            tone={filterTone("success", filterActiveState("success", filterSelection))}
           />
           <FilterChip
             label={`部分 ${summary.partial}`}
-            active={activeFilterStatuses.includes("partial")}
+            active={filterActiveState("partial", filterSelection)}
             onClick={() => onFilterChange("partial")}
-            tone={filterTone("partial", activeFilterStatuses.includes("partial"))}
+            tone={filterTone("partial", filterActiveState("partial", filterSelection))}
           />
           <FilterChip
             label={`失败 ${summary.failed}`}

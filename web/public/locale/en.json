@@ -1435,7 +1435,7 @@
   },
   "channel": {
     "tabs": {
-      "site": "Site Channels",
+      "site": "Projected Channels",
       "manual": "Manual Channels"
     },
     "card": {
@@ -1651,6 +1651,22 @@
     }
   },
   "siteChannel": {
+    "projectionBanner": {
+      "suspendedTitle": "Projection for this group was suspended by the system",
+      "suspendedDescription": "This group has no usable key or the upstream has no available models. A successful resync restores projection automatically.",
+      "policyBlockedTitle": "Projection for this group is blocked by the multiplier policy",
+      "policyBlockedDescription": "The group multiplier exceeds the default cap, so the policy temporarily blocks projection.",
+      "staleTitle": "This group is still using the last successful projection",
+      "staleDescription": "The latest sync could not confirm the current models; the managed channel remains enabled.",
+      "disabledTitle": "Projection for this group is turned off manually",
+      "disabledDescription": "You turned off projection for this group. Click \"Projection\" to start generating projected channels again.",
+      "syncNow": "Resync now",
+      "syncConfirm": "Resync to confirm latest models",
+      "syncing": "Syncing...",
+      "syncSuccess": "Site account sync finished and projection status was refreshed",
+      "syncFailed": "Failed to sync site account",
+      "openPolicySettings": "Open multiplier cap settings"
+    },
     "card": {
       "statusEnabled": "Enabled",
       "statusDisabled": "Disabled",

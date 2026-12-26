@@ -1435,7 +1435,7 @@
   },
   "channel": {
     "tabs": {
-      "site": "站點供應源",
+      "site": "投影供應源",
       "manual": "一般供應源"
     },
     "card": {
@@ -1651,6 +1651,22 @@
     }
   },
   "siteChannel": {
+    "projectionBanner": {
+      "suspendedTitle": "該分組投影已由系統暫停",
+      "suspendedDescription": "該分組缺少可用 Key 或上游目前無可用模型。重新同步成功後會自動恢復投影。",
+      "policyBlockedTitle": "該分組被倍率策略阻斷",
+      "policyBlockedDescription": "目前分組倍率超過預設上限，策略暫時阻止投影。",
+      "staleTitle": "該分組正沿用上次成功投影",
+      "staleDescription": "最近一次同步未能確認最新模型，目前 managed channel 保持啟用。",
+      "disabledTitle": "該分組已手動關閉投影",
+      "disabledDescription": "這是您主動關閉的分組投影；點擊「投影」即可恢復產生投影供應源。",
+      "syncNow": "立即重新同步",
+      "syncConfirm": "重新同步確認最新模型",
+      "syncing": "同步中...",
+      "syncSuccess": "站點帳號同步已完成，投影狀態已重新整理",
+      "syncFailed": "同步站點帳號失敗",
+      "openPolicySettings": "前往倍率上限設定"
+    },
     "card": {
       "statusEnabled": "啟用",
       "statusDisabled": "停用",

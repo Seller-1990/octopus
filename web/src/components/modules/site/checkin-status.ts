@@ -2,19 +2,24 @@ import type { Site, SiteAccount } from "@/api/endpoints/site";
 
 export type CheckinFilterStatus =
   | "all"
+  | "enabled"
   | "success"
   | "partial"
   | "failed"
   | "idle"
   | "disabled"
   | "reserve"
-  | "sync_failed";
+  | "sync_failed"
+  | "site_all"
+  | "checkin_all";
 
 export type CheckinActiveFilterStatus = Exclude<CheckinFilterStatus, "all">;
-export type DerivedCheckinStatus = Exclude<
-  CheckinActiveFilterStatus,
-  "reserve" | "sync_failed"
->;
+export type DerivedCheckinStatus =
+  | "success"
+  | "partial"
+  | "failed"
+  | "idle"
+  | "disabled";
 
 export type CheckinSummary = {
   total: number;
