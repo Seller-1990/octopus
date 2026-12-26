@@ -1027,11 +1027,3 @@ func firstNonEmptyString(values ...string) string {
 	}
 	return ""
 }
-
-func marshalRawPayload(value any) string {
-	payload, err := json.Marshal(value)
-	if err != nil {
-		return ""
-	}
-	return string(payload)
-}

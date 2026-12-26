@@ -167,7 +167,7 @@ func CatalogSync(ctx context.Context) (model.CatalogSyncResult, error) {
 	nonAuthoritativeChannelIDs := make(map[int]struct{})
 	if len(groupIDs) > 0 {
 		var groups []model.SiteUserGroup
-		if err := db.GetDB().WithContext(ctx).Where("id IN ?", groupIDs).Find(&groups).Error; err != nil {
+		if err := db.GetDB().WithContext(ctx).Omit("raw_payload").Where("id IN ?", groupIDs).Find(&groups).Error; err != nil {
 			return result, err
 		}
 		groupByID := make(map[int]model.SiteUserGroup, len(groups))

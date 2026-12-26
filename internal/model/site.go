@@ -367,13 +367,15 @@ type SiteToken struct {
 }
 
 type SiteUserGroup struct {
-	ID                      int                      `json:"id" gorm:"primaryKey"`
-	SiteAccountID           int                      `json:"site_account_id" gorm:"uniqueIndex:idx_site_account_group;not null"`
-	GroupKey                string                   `json:"group_key" gorm:"size:128;uniqueIndex:idx_site_account_group;not null"`
-	Name                    string                   `json:"name"`
-	Multiplier              *float64                 `json:"group_multiplier,omitempty"` // API Key 所属分组倍率，nil 表示站点未提供
-	MultiplierKnown         *bool                    `json:"multiplier_known,omitempty"` // 倍率来源可信度：true=真实倍率，false=暂定 1x 或未知，nil=未知（未迁移或创建未设置，判定侧视同 false）
-	RawPayload              string                   `json:"raw_payload"`
+	ID              int      `json:"id" gorm:"primaryKey"`
+	SiteAccountID   int      `json:"site_account_id" gorm:"uniqueIndex:idx_site_account_group;not null"`
+	GroupKey        string   `json:"group_key" gorm:"size:128;uniqueIndex:idx_site_account_group;not null"`
+	Name            string   `json:"name"`
+	Multiplier      *float64 `json:"group_multiplier,omitempty"` // API Key 所属分组倍率，nil 表示站点未提供
+	MultiplierKnown *bool    `json:"multiplier_known,omitempty"` // 倍率来源可信度：true=真实倍率，false=暂定 1x 或未知，nil=未知（未迁移或创建未设置，判定侧视同 false）
+	// RawPayload 为历史遗留冗余列：纯写不读（仅保留 gorm 列映射兼容旧备份结构）。
+	// 读取侧一律 Omit/Select 排除，写入侧不再赋值，避免 664MB 级冗余 JSON 放大查询、同步与备份。
+	RawPayload              string                   `json:"-" gorm:"column:raw_payload"`
 	ProjectionDisabled      bool                     `json:"projection_disabled" gorm:"default:false"`
 	ProjectionSuspended     bool                     `json:"projection_suspended" gorm:"default:false;index"`
 	ProjectionSuspendReason string                   `json:"projection_suspend_reason"`

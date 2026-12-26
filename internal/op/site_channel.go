@@ -604,7 +604,7 @@ func UpdateSiteGroupProjection(siteID int, accountID int, req *model.SiteGroupPr
 	groupName := model.NormalizeSiteGroupName(groupKey, groupKey)
 	return db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var existing model.SiteUserGroup
-		result := tx.Where("site_account_id = ? AND group_key = ?", accountID, groupKey).First(&existing)
+		result := tx.Select("id").Where("site_account_id = ? AND group_key = ?", accountID, groupKey).First(&existing)
 		if result.Error == nil {
 			return tx.Model(&model.SiteUserGroup{}).
 				Where("id = ?", existing.ID).

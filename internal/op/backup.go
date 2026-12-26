@@ -83,7 +83,7 @@ func dbExportAllWithConn(ctx context.Context, conn *gorm.DB, includeLogs, includ
 	if err := conn.Find(&d.SiteTokens).Error; err != nil {
 		return nil, fmt.Errorf("export site_tokens: %w", err)
 	}
-	if err := conn.Find(&d.SiteUserGroups).Error; err != nil {
+	if err := conn.Session(&gorm.Session{}).Omit("raw_payload").Find(&d.SiteUserGroups).Error; err != nil {
 		return nil, fmt.Errorf("export site_user_groups: %w", err)
 	}
 	if err := conn.Find(&d.SiteModels).Error; err != nil {
@@ -744,13 +744,14 @@ func importDBDump(
 			return err
 		}
 		group.SiteAccountID = accountID
+		group.RawPayload = ""
 		// 阶段 2 v2 X7：老备份无 multiplier_known 字段 → 补 false（保持回填后无 NULL 不变式）
 		if group.MultiplierKnown == nil {
 			known := false
 			group.MultiplierKnown = &known
 		}
 		var existing model.SiteUserGroup
-		if err := tx.Where("site_account_id = ? AND group_key = ?", group.SiteAccountID, group.GroupKey).First(&existing).Error; err == nil {
+		if err := tx.Select("id").Where("site_account_id = ? AND group_key = ?", group.SiteAccountID, group.GroupKey).First(&existing).Error; err == nil {
 			userGroupIDMap[oldID] = existing.ID
 			continue
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -1495,7 +1496,7 @@ func dbExportZipWithConn(
 	if err := writeZipTable(ctx, guard, zw, conn, "site_tokens.json", &[]model.SiteToken{}); err != nil {
 		return err
 	}
-	if err := writeZipTable(ctx, guard, zw, conn, "site_user_groups.json", &[]model.SiteUserGroup{}); err != nil {
+	if err := writeZipTable(ctx, guard, zw, conn.Session(&gorm.Session{}).Omit("raw_payload"), "site_user_groups.json", &[]model.SiteUserGroup{}); err != nil {
 		return err
 	}
 	if err := writeZipTable(ctx, guard, zw, conn, "site_models.json", &[]model.SiteModel{}); err != nil {

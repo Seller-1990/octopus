@@ -18,7 +18,7 @@ func SiteList(ctx context.Context) ([]model.Site, error) {
 	if err := db.GetDB().WithContext(ctx).
 		Preload("Accounts").
 		Preload("Accounts.Tokens").
-		Preload("Accounts.UserGroups").
+		Preload("Accounts.UserGroups", func(db *gorm.DB) *gorm.DB { return db.Omit("raw_payload") }).
 		Preload("Accounts.Models").
 		Preload("Accounts.ChannelBindings").
 		Where("archived = ?", false).
@@ -37,7 +37,7 @@ func SiteListArchived(ctx context.Context) ([]model.Site, error) {
 	if err := db.GetDB().WithContext(ctx).
 		Preload("Accounts").
 		Preload("Accounts.Tokens").
-		Preload("Accounts.UserGroups").
+		Preload("Accounts.UserGroups", func(db *gorm.DB) *gorm.DB { return db.Omit("raw_payload") }).
 		Preload("Accounts.Models").
 		Preload("Accounts.ChannelBindings").
 		Where("archived = ?", true).
@@ -56,7 +56,7 @@ func SiteGet(id int, ctx context.Context) (*model.Site, error) {
 	if err := db.GetDB().WithContext(ctx).
 		Preload("Accounts").
 		Preload("Accounts.Tokens").
-		Preload("Accounts.UserGroups").
+		Preload("Accounts.UserGroups", func(db *gorm.DB) *gorm.DB { return db.Omit("raw_payload") }).
 		Preload("Accounts.Models").
 		Preload("Accounts.ChannelBindings").
 		First(&site, id).Error; err != nil {
@@ -519,7 +519,7 @@ func SiteAccountGet(id int, ctx context.Context) (*model.SiteAccount, error) {
 	var account model.SiteAccount
 	if err := db.GetDB().WithContext(ctx).
 		Preload("Tokens").
-		Preload("UserGroups").
+		Preload("UserGroups", func(db *gorm.DB) *gorm.DB { return db.Omit("raw_payload") }).
 		Preload("Models").
 		Preload("ChannelBindings").
 		First(&account, id).Error; err != nil {

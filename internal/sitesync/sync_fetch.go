@@ -58,7 +58,6 @@ func fetchManagementGroups(ctx context.Context, siteRecord *model.Site, account 
 			key := model.NormalizeSiteGroupKey(group.GroupKey)
 			group.GroupKey = key
 			group.Name = model.NormalizeSiteGroupName(key, group.Name)
-			group.RawPayload = marshalRawPayload(payload)
 			seen[key] = group
 		}
 	}
@@ -130,10 +129,6 @@ func fetchSub2APIGroups(ctx context.Context, siteRecord *model.Site, account *mo
 		}
 		items := parseGroupItemsFromAny(data)
 		if len(items) > 0 {
-			rawPayload := marshalRawPayload(payload)
-			for index := range items {
-				items[index].RawPayload = rawPayload
-			}
 			return items, nil
 		}
 	}

@@ -105,7 +105,7 @@ func persistSyncSnapshot(ctx context.Context, accountID int, snapshot *syncSnaps
 		}
 
 		var existingGroups []model.SiteUserGroup
-		if err := tx.Where("site_account_id = ?", accountID).Find(&existingGroups).Error; err != nil {
+		if err := tx.Omit("raw_payload").Where("site_account_id = ?", accountID).Find(&existingGroups).Error; err != nil {
 			return err
 		}
 		existingGroupMap := make(map[string]model.SiteUserGroup, len(existingGroups))

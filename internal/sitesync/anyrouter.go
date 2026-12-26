@@ -14,10 +14,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
+	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/op"
+	"github.com/bestruirui/octopus/internal/utils/log"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -265,7 +268,6 @@ func fetchAnyRouterManagementGroups(ctx context.Context, siteRecord *model.Site,
 			key := model.NormalizeSiteGroupKey(group.GroupKey)
 			group.GroupKey = key
 			group.Name = model.NormalizeSiteGroupName(key, group.Name)
-			group.RawPayload = marshalRawPayload(payload)
 			seen[key] = group
 		}
 	}
@@ -421,10 +423,13 @@ func anyRouterShouldFallbackToCookieCheckin(message string) bool {
 		strings.Contains(text, "未提供")
 }
 
-func anyRouterDiscoverUserID(ctx context.Context, siteRecord *model.Site, account *model.SiteAccount, accessToken string) (int, error) {
+func anyRouterDiscoverUserID(ctx context.Context, siteRecord *model.Site, account *model.SiteAccount, accessToken string) (userID int, err error) {
 	if account != nil && account.PlatformUserID != nil && *account.PlatformUserID > 0 {
 		return *account.PlatformUserID, nil
 	}
+	// 探测用户 ID 最多要发几十个请求，容易触发阿里云 ESA 403 限频（上游 1e22e8c5）：
+	// 探测到一次后写回内存与 DB，后续同步直接复用。
+	defer func() { anyRouterRememberUserID(ctx, account, userID) }()
 	if jwtID := anyRouterTryDecodeJWTUserID(accessToken); jwtID > 0 {
 		if ok, _ := anyRouterTestBearerUserID(ctx, siteRecord, account, accessToken, jwtID); ok {
 			return jwtID, nil
@@ -463,6 +468,20 @@ func anyRouterDiscoverUserID(ctx context.Context, siteRecord *model.Site, accoun
 	}
 
 	return 0, nil
+}
+
+func anyRouterRememberUserID(ctx context.Context, account *model.SiteAccount, userID int) {
+	if account == nil || userID <= 0 {
+		return
+	}
+	rememberManagedPlatformUserID(userID, account)
+	if account.ID > 0 && db.GetDB() != nil {
+		// UpdateColumn 跳过 BeforeUpdate hook 与自动 updated_at，避免触碰 credential_revision 乐观锁导致在途同步回滚。
+		if err := db.GetDB().WithContext(ctx).Model(&model.SiteAccount{}).
+			Where("id = ?", account.ID).UpdateColumn("platform_user_id", userID).Error; err != nil {
+			log.Warnf("persist anyrouter platform_user_id failed (account=%d): %v", account.ID, err)
+		}
+	}
 }
 
 func anyRouterTestBearerUserID(ctx context.Context, siteRecord *model.Site, account *model.SiteAccount, accessToken string, userID int) (bool, error) {
@@ -577,7 +596,7 @@ func fetchAnyRouterGroupsByCookie(ctx context.Context, siteRecord *model.Site, a
 					key := model.NormalizeSiteGroupKey(group.GroupKey)
 					group.GroupKey = key
 					group.Name = model.NormalizeSiteGroupName(key, group.Name)
-					group.RawPayload = marshalRawPayload(payload)
+
 					seen[key] = group
 				}
 			}
@@ -850,6 +869,17 @@ func anyRouterRequestJSONWithCookieScope(ctx context.Context, siteRecord *model.
 		return nil, "", err
 	}
 	jar.SetCookies(requestURI, anyRouterCookiesFromHeader(mergeCookieHeaderValues(cookieHeader, verificationCookie)))
+	shieldKey := anyRouterShieldCacheKey(siteRecord, requestURL, accounts...)
+	// 复用本站点+出口代理已通过挑战的盾 cookie，避免每次请求重新过盾导致请求量翻倍触发 ESA 403（上游 1e22e8c5）。
+	if cached, ok := anyRouterShieldCookies.Load(shieldKey); ok {
+		if cachedSubset, ok := cached.(map[string]string); ok && len(cachedSubset) > 0 {
+			cookies := make([]*http.Cookie, 0, len(cachedSubset))
+			for name, value := range cachedSubset {
+				cookies = append(cookies, &http.Cookie{Name: name, Value: value, Path: "/"})
+			}
+			jar.SetCookies(requestURI, cookies)
+		}
+	}
 	excludedCookieNames := anyRouterCookieNames(verificationCookie)
 	baseClient, err := siteHTTPClient(ctx, siteRecord, accounts...)
 	if err != nil {
@@ -920,8 +950,10 @@ func anyRouterRequestJSONWithCookieScope(ctx context.Context, siteRecord *model.
 		}
 		if payload, ok := anyRouterParseJSONObject(bodyBytes); ok {
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+				anyRouterShieldCookies.Delete(shieldKey)
 				return nil, cookieHeader, anyRouterFormatHTTPError(resp.StatusCode, resp.Header, string(bodyBytes))
 			}
+			anyRouterStoreShieldCookies(shieldKey, jar, requestURI)
 			return payload, cookieHeader, nil
 		}
 
@@ -947,10 +979,46 @@ func anyRouterRequestJSONWithCookieScope(ctx context.Context, siteRecord *model.
 			)
 		}
 
+		anyRouterShieldCookies.Delete(shieldKey)
 		return nil, cookieHeader, anyRouterFormatHTTPError(resp.StatusCode, resp.Header, text)
 	}
 
 	return nil, cookieHeader, nil
+}
+
+// anyRouterShieldCookies 缓存已通过挑战的盾 cookie（仅 acw_tc/cdn_sec_tc/acw_sc__v2），
+// 按 站点 host + 出口代理 维度区分，因为盾 cookie 绑定出口 IP。进程内缓存，不写库。
+var anyRouterShieldCookies sync.Map // key -> map[string]string
+
+func anyRouterShieldCacheKey(siteRecord *model.Site, requestURL string, accounts ...*model.SiteAccount) string {
+	host := requestURL
+	if parsed, err := url.Parse(requestURL); err == nil && parsed.Host != "" {
+		host = parsed.Host
+	}
+	proxyMode, proxyConfigID := resolveSiteAccountProxy(siteRecord, accounts...)
+	proxyID := 0
+	if proxyConfigID != nil {
+		proxyID = *proxyConfigID
+	}
+	return fmt.Sprintf("%s|%s|%d", host, proxyMode, proxyID)
+}
+
+func anyRouterStoreShieldCookies(shieldKey string, jar *cookiejar.Jar, requestURI *url.URL) {
+	if jar == nil || requestURI == nil {
+		return
+	}
+	subset := make(map[string]string, 3)
+	for _, cookie := range jar.Cookies(requestURI) {
+		switch cookie.Name {
+		case "acw_tc", "cdn_sec_tc", "acw_sc__v2":
+			if cookie.Value != "" {
+				subset[cookie.Name] = cookie.Value
+			}
+		}
+	}
+	if len(subset) > 0 {
+		anyRouterShieldCookies.Store(shieldKey, subset)
+	}
 }
 
 func anyRouterParseJSONObject(body []byte) (map[string]any, bool) {
