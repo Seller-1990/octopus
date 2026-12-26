@@ -63,13 +63,48 @@ func TestDrainTracksInnerFnBeyondWatchdogWrapper(t *testing.T) {
 	}
 }
 
+func TestStopAllDrainBarrierRejectsLateTasks(t *testing.T) {
+	// 只测试内存栅栏本身，不碰全局 StopAllTasks 的 once/全局 stopCh。
+	inFlightMu.Lock()
+	prevStopping := inFlightStopping
+	inFlightStopping = true
+	inFlightMu.Unlock()
+	t.Cleanup(func() {
+		inFlightMu.Lock()
+		inFlightStopping = prevStopping
+		inFlightMu.Unlock()
+	})
+
+	var ran atomic.Bool
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		executeEntryFn(func() { ran.Store(true) })
+	}()
+	<-done
+	if ran.Load() {
+		t.Fatal("executeEntryFn must refuse new work once inFlightStopping is set")
+	}
+	inFlightMu.Lock()
+	count := inFlightCount
+	inFlightMu.Unlock()
+	if count != 0 {
+		t.Fatalf("expected inFlightCount stays 0 after barrier, got %d", count)
+	}
+	if !drainInFlightTasks(50 * time.Millisecond) {
+		t.Fatal("drain with barrier and zero count should return immediately")
+	}
+}
+
 func TestDrainInFlightTimeoutIsBounded(t *testing.T) {
 	release := make(chan struct{})
+	started := make(chan struct{})
 	defer close(release)
 	go executeEntryFn(func() {
+		close(started)
 		<-release
 	})
-	time.Sleep(20 * time.Millisecond) // 等 goroutine 登记计数
+	<-started // executeEntryFn 在进入 fn 前已完成计数登记
 
 	start := time.Now()
 	if ok := drainInFlightTasks(100 * time.Millisecond); ok {

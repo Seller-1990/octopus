@@ -111,6 +111,12 @@ func resetSchedulerForTest(t *testing.T) {
 	schedulerStarted.Store(false)
 	tasksMu.Unlock()
 
+	inFlightMu.Lock()
+	inFlightStopping = false
+	inFlightMu.Unlock()
+	tasksStopped.Store(false)
+	stopAllOnce = sync.Once{}
+
 	for _, entry := range entries {
 		entry.stopOnce.Do(func() {
 			close(entry.stopCh)
@@ -135,6 +141,11 @@ func resetSchedulerForTest(t *testing.T) {
 				close(entry.stopCh)
 			})
 		}
+		inFlightMu.Lock()
+		inFlightStopping = false
+		inFlightMu.Unlock()
+		tasksStopped.Store(false)
+		stopAllOnce = sync.Once{}
 	})
 }
 

@@ -42,6 +42,7 @@ var (
 
 	shutdownDrainTimeout = 8 * time.Second
 	inFlightMu           sync.Mutex
+	inFlightStopping     bool
 	inFlightCount        int
 	inFlightZeroCh       = closedSignalChan()
 )
@@ -61,6 +62,11 @@ func init() {
 // 因此计数必须挂在 fn 本体上直到其真实返回，避免停机在 fn 仍写 SQLite 时关闭 DB。
 func executeEntryFn(fn func()) {
 	inFlightMu.Lock()
+	if inFlightStopping {
+		// 停机 drain 已开始：拒绝新任务进入，保证在途计数只减不增。
+		inFlightMu.Unlock()
+		return
+	}
 	if inFlightCount == 0 {
 		inFlightZeroCh = make(chan struct{})
 	}
@@ -106,20 +112,29 @@ func drainInFlightTasks(timeout time.Duration) bool {
 // 保证停任务发生在 RelayLogFlushPending 和 db.Close 之前。
 func StopAllTasks() {
 	stopAllOnce.Do(func() {
-		tasksStopped.Store(true)
-		tasksMu.Lock()
-		entries := make([]*taskEntry, 0, len(tasks))
-		for _, entry := range tasks {
-			entries = append(entries, entry)
-		}
-		tasksMu.Unlock()
-		for _, entry := range entries {
-			entry.stopOnce.Do(func() {
-				close(entry.stopCh)
-			})
-		}
-		drainInFlightTasks(shutdownDrainTimeout)
+		stopAllTasksAndDrain(shutdownDrainTimeout)
 	})
+}
+
+func stopAllTasksAndDrain(timeout time.Duration) {
+	tasksStopped.Store(true)
+	// 在 inFlightMu 下设置停止栅栏，先于 drain 快照：此后 executeEntryFn 不会再新增计数。
+	inFlightMu.Lock()
+	inFlightStopping = true
+	inFlightMu.Unlock()
+
+	tasksMu.Lock()
+	entries := make([]*taskEntry, 0, len(tasks))
+	for _, entry := range tasks {
+		entries = append(entries, entry)
+	}
+	tasksMu.Unlock()
+	for _, entry := range entries {
+		entry.stopOnce.Do(func() {
+			close(entry.stopCh)
+		})
+	}
+	drainInFlightTasks(timeout)
 }
 
 // TaskOverrunCount 返回触发硬超时看门狗的任务执行次数。
