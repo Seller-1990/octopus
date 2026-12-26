@@ -250,3 +250,26 @@ func TestFetchModelsErrorSummaryIsBounded(t *testing.T) {
 		t.Fatalf("error summary not truncated: %d bytes", len(err.Error()))
 	}
 }
+
+func TestDecodeModelJSONResponseToleratesExtraUpstreamFields(t *testing.T) {
+	body := []byte(`{"object":"list","extra_top":{"v":1},"data":[{"id":"gpt-ext","object":"model","owned_by":"x","display_name":"Ext","vendor_extra":{"tier":"pro"}}]}`)
+	env := &openAIModelListEnvelope{}
+	if err := decodeModelJSONResponse(http.StatusOK, "application/json", body, env, 1<<20); err != nil {
+		t.Fatalf("expected extra upstream fields tolerated, got %v", err)
+	}
+	if got := env.modelList(); len(got) != 1 || got[0] != "gpt-ext" {
+		t.Fatalf("unexpected decoded models: %v", got)
+	}
+
+	// 缺 data 字段仍拒绝，明确空数组允许。
+	if err := decodeModelJSONResponse(http.StatusOK, "application/json", []byte(`{"object":"list","extra_top":1}`), &openAIModelListEnvelope{}, 1<<20); err == nil {
+		t.Fatal("expected missing data field to fail")
+	}
+	emptyEnv := &openAIModelListEnvelope{}
+	if err := decodeModelJSONResponse(http.StatusOK, "application/json", []byte(`{"object":"list","data":[]}`), emptyEnv, 1<<20); err != nil {
+		t.Fatalf("expected explicit empty array to succeed, got %v", err)
+	}
+	if emptyEnv.Data == nil {
+		t.Fatal("expected non-nil empty slice for explicit []")
+	}
+}

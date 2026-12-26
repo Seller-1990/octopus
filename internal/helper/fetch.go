@@ -429,11 +429,10 @@ func decodeModelJSONResponse(statusCode int, contentType string, bodyBytes []byt
 		}
 		return fmt.Errorf("decode response failed: unexpected JSON %s, want object", kind)
 	}
-	if len(trimmed) >= maxBodyBytes {
+	if len(trimmed) > maxBodyBytes {
 		return fmt.Errorf("decode response failed: %w (%d bytes)", errModelFetchBodyTooLarge, maxBodyBytes)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(trimmed))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(result); err != nil {
 		if summary := extractModelHTMLResponseSummary(contentType, bodyBytes); summary != "" {
 			return fmt.Errorf("decode response failed: %s", summary)
@@ -444,8 +443,9 @@ func decodeModelJSONResponse(statusCode int, contentType string, bodyBytes []byt
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return fmt.Errorf("decode response failed: unexpected trailing data after JSON object")
 	}
-	// DisallowUnknownFields 要求顶层存在预期的 data/models 字段，
-	// 同时区分「字段缺失」与「明确空数组」:后者是合法空列表。
+	// 单次反序列化后 Data/Models 切片仍为 nil 即字段缺失（或 null）；
+	// 明确 "data":[] 会被 encoding/json 赋为非 nil 空切片，属合法空列表。
+	// 不使用 DisallowUnknownFields，兼容上游模型对象/外层对象携带的扩展字段。
 	switch envelope := result.(type) {
 	case *openAIModelListEnvelope:
 		if envelope.Data == nil {
