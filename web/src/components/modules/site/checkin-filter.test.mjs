@@ -140,3 +140,25 @@ test("checkin failure and sync failure category chips keep their behavior", () =
   selection = toggleSyncFailureFilter("transient", selection);
   assert.deepEqual(ids(filtered(list, selection, { failureAccountIds, syncFailureAccountIds })), [3]);
 });
+
+test("checkin status and failure category intersect instead of unioning", () => {
+  const list = [
+    entry({ id: 1, account: { id: 1, last_checkin_status: "success" } }),
+    entry({ id: 2, account: { id: 2, last_checkin_status: "failed" } }),
+    entry({ id: 3, account: { id: 3, last_checkin_status: "success" } }),
+  ];
+  const extraMaps = {
+    failureAccountIds: { credential: new Set([1, 2]), risk: new Set(), transient: new Set(), other: new Set() },
+    syncFailureAccountIds: { credential: new Set(), risk: new Set(), transient: new Set(), other: new Set() },
+  };
+  const mixed = {
+    ...createEmptyFilterSelection(),
+    checkinDimension: "success",
+    failureFilters: ["credential"],
+  };
+  assert.deepEqual(ids(filtered(list, mixed, extraMaps)), [1]);
+
+  // 真实 UI 点击失败分类会把 checkinDimension 设为 failed，仍只保留分类内失败账号。
+  const viaToggle = toggleFailureFilter("credential", createEmptyFilterSelection());
+  assert.deepEqual(ids(filtered(list, viaToggle, extraMaps)), [2]);
+});

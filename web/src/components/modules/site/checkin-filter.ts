@@ -185,9 +185,9 @@ export function computeFilteredAccounts<TEntry extends FilterAccountInput>(
         const hasFailureCategory = failureFilters.some((category) =>
           failureMaps?.failureAccountIds[category]?.has(account.id),
         );
-        if (checkinStatuses.length === 0) {
-          if (!hasFailureCategory) return false;
-        } else if (!hasFailureCategory) {
+        if (!hasFailureCategory) return false;
+        // 状态与失败分类同时激活时取交集，避免跨维度 OR 把不匹配状态的账号放进来。
+        if (checkinStatuses.length > 0) {
           const status = deps.deriveStatus(site, account, now);
           if (!status || !checkinStatuses.includes(status)) return false;
         }

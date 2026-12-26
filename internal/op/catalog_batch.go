@@ -455,11 +455,11 @@ func catalogContainsInt(values []int, target int) bool {
 }
 
 func catalogFlushDiff(tx *gorm.DB, diff *catalogDiff) error {
-	canonicalIDByName, err := flushCanonicalInserts(tx, diff.canonicalInserts, diff.pendingCanonical)
+	canonicalIDByName, err := flushCanonicalInserts(tx, diff.canonicalInserts)
 	if err != nil {
 		return err
 	}
-	groupIDByName, err := flushGroupInserts(tx, diff.groupInserts, diff.pendingGroup)
+	groupIDByName, err := flushGroupInserts(tx, diff.groupInserts)
 	if err != nil {
 		return err
 	}
@@ -476,6 +476,17 @@ func catalogFlushDiff(tx *gorm.DB, diff *catalogDiff) error {
 		}
 	}
 	diff.remapReferencesFromDB(canonicalIDByName, groupIDByName, resolvedCanonical, resolvedGroup)
+
+	for i := range diff.groupItemInserts {
+		if diff.groupItemInserts[i].GroupID <= 0 {
+			return fmt.Errorf("catalog diff unresolved group id %d for model %q", diff.groupItemInserts[i].GroupID, diff.groupItemInserts[i].ModelName)
+		}
+	}
+	for i := range diff.candidateInserts {
+		if diff.candidateInserts[i].CanonicalModelID <= 0 {
+			return fmt.Errorf("catalog diff unresolved canonical id %d for upstream model %q", diff.candidateInserts[i].CanonicalModelID, diff.candidateInserts[i].UpstreamModelName)
+		}
+	}
 
 	for _, chunk := range catalogBatchChunk(diff.canonicalUpdates) {
 		if err := flushCanonicalUpdates(tx, chunk); err != nil {
@@ -529,11 +540,7 @@ func (d *catalogDiff) remapReferencesFromDB(
 	}
 }
 
-func flushCanonicalInserts(
-	tx *gorm.DB,
-	inserts []model.CanonicalModel,
-	pendingID map[string]int,
-) (map[string]int, error) {
+func flushCanonicalInserts(tx *gorm.DB, inserts []model.CanonicalModel) (map[string]int, error) {
 	ids := make(map[string]int, len(inserts))
 	for _, chunk := range catalogBatchChunk(inserts) {
 		rows := make([]model.CanonicalModel, len(chunk))
@@ -544,22 +551,32 @@ func flushCanonicalInserts(
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error; err != nil {
 			return nil, err
 		}
+		missing := make([]string, 0, len(rows))
 		for _, row := range rows {
 			if row.ID > 0 {
 				ids[row.NormalizedName] = row.ID
-			} else if id := pendingID[row.NormalizedName]; id != 0 {
-				ids[row.NormalizedName] = id
+			} else {
+				missing = append(missing, row.NormalizedName)
+			}
+		}
+		// OnConflict DoNothing 跳过（如同步期间并发创建了同键行）时 row.ID 仍为 0，
+		// 必须在同一事务里按唯一键回查真实正 ID，绝不能回退到负数临时 ID。
+		if len(missing) > 0 {
+			var existing []model.CanonicalModel
+			if err := tx.Select("id, normalized_name").Where("normalized_name IN ?", missing).Find(&existing).Error; err != nil {
+				return nil, err
+			}
+			for _, row := range existing {
+				if row.ID > 0 {
+					ids[row.NormalizedName] = row.ID
+				}
 			}
 		}
 	}
 	return ids, nil
 }
 
-func flushGroupInserts(
-	tx *gorm.DB,
-	inserts []model.Group,
-	pendingID map[string]int,
-) (map[string]int, error) {
+func flushGroupInserts(tx *gorm.DB, inserts []model.Group) (map[string]int, error) {
 	ids := make(map[string]int, len(inserts))
 	for _, chunk := range catalogBatchChunk(inserts) {
 		rows := make([]model.Group, len(chunk))
@@ -570,12 +587,24 @@ func flushGroupInserts(
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error; err != nil {
 			return nil, err
 		}
+		missing := make([]string, 0, len(rows))
 		for _, row := range rows {
 			key := NormalizeModelIdentity(row.Name)
 			if row.ID > 0 {
 				ids[key] = row.ID
-			} else if id := pendingID[key]; id != 0 {
-				ids[key] = id
+			} else {
+				missing = append(missing, row.Name)
+			}
+		}
+		if len(missing) > 0 {
+			var existing []model.Group
+			if err := tx.Select("id, name").Where("name IN ?", missing).Find(&existing).Error; err != nil {
+				return nil, err
+			}
+			for _, row := range existing {
+				if row.ID > 0 {
+					ids[NormalizeModelIdentity(row.Name)] = row.ID
+				}
 			}
 		}
 	}
