@@ -5,11 +5,9 @@ import { useAuthStore } from "./user";
 import type { ProxyMode } from "./proxy-pool";
 import { SITE_INVALIDATION_QUERY_KEYS } from "./site-query-keys";
 import {
-  SITE_BATCH_ACTIVE_REFETCH_MS,
   SITE_BATCH_IDLE_REFETCH_MS,
   SITE_LIST_IDLE_REFETCH_MS,
   SITE_STATUS_IDLE_REFETCH_MS,
-  siteBatchRefetchInterval,
 } from "./site-polling";
 
 export enum SitePlatform {
@@ -307,8 +305,7 @@ export function useSiteBatchSummary(
       apiClient.get<SiteBatchSummary | null>(
         `/api/v1/site/batch-summary?phase=${phase}`,
       ),
-    refetchInterval: options?.refetchInterval ?? ((query) =>
-      siteBatchRefetchInterval(query.state.data, SITE_BATCH_ACTIVE_REFETCH_MS, SITE_BATCH_IDLE_REFETCH_MS)),
+    refetchInterval: options?.refetchInterval ?? SITE_BATCH_IDLE_REFETCH_MS,
     refetchIntervalInBackground: options?.refetchIntervalInBackground ?? false,
   });
 }

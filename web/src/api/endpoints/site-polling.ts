@@ -1,26 +1,11 @@
 export const SITE_LIST_IDLE_REFETCH_MS = 60_000;
 export const SITE_STATUS_IDLE_REFETCH_MS = 120_000;
-export const SITE_BATCH_ACTIVE_REFETCH_MS = 10_000;
 export const SITE_BATCH_IDLE_REFETCH_MS = 120_000;
 
-export type SiteBatchActivity = {
-  trigger?: string;
-  canceled?: boolean;
-  finished_at?: string | null;
-} | null | undefined;
-
-export function isSiteBatchActive(summary: SiteBatchActivity): boolean {
-  if (!summary) return false;
-  if (summary.canceled) return false;
-  const trigger = summary.trigger?.toLowerCase();
-  if (trigger === "running" || trigger === "pending") return true;
-  return Boolean(summary.finished_at) === false;
-}
-
+// 后端 /batch-summary 仅在批次结束时写入最近摘要（trigger 为批次来源而非运行状态），
+// 因此这里用固定低频后台轮询；手动同步/签到结束后由 SITE_INVALIDATION_QUERY_KEYS 立即失效刷新。
 export function siteBatchRefetchInterval(
-  summary: SiteBatchActivity,
-  activeMs = SITE_BATCH_ACTIVE_REFETCH_MS,
   idleMs = SITE_BATCH_IDLE_REFETCH_MS,
 ): number {
-  return isSiteBatchActive(summary) ? activeMs : idleMs;
+  return idleMs;
 }
