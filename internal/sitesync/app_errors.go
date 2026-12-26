@@ -95,7 +95,7 @@ func newSiteHTTPErrorWithHeader(statusCode int, message string, header http.Head
 		return httputil.ParseRetryAfter(header.Get("Retry-After"), time.Now(), 60*time.Second)
 	}
 	if retryAfter := readRetryDelay(); retryAfter > 0 {
-		err.WithParam("retryAfterMillis", retryAfter.Milliseconds())
+		_ = err.WithParam("retryAfterMillis", retryAfter.Milliseconds())
 	}
 	if raw := header.Get("Retry-After"); raw != "" {
 		_ = err.WithParam("retryAfterHeader", raw)

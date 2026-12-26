@@ -229,7 +229,7 @@ func readImportPayloadWithLimit(c *gin.Context, limit int64) ([]byte, error) {
 		if err != nil {
 			return nil, apperror.Wrap(op.CodeSiteImportEmptyPayload, "site import empty payload", err).WithStatus(http.StatusBadRequest)
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 		return readLimitedSiteImport(file, limit)
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)

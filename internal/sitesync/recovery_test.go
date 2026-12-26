@@ -81,7 +81,7 @@ func TestRunSiteOperationWithRecoveryReportsVerificationPersistenceFailure(t *te
 		Register(callbackName, func(tx *gorm.DB) {
 			if tx.Statement.Schema != nil &&
 				tx.Statement.Schema.Name == "VerificationSession" {
-				tx.AddError(errors.New("verification persistence unavailable"))
+				_ = tx.AddError(errors.New("verification persistence unavailable"))
 			}
 		}); err != nil {
 		t.Fatalf("register create callback: %v", err)

@@ -924,7 +924,7 @@ func anyRouterRequestJSONWithCookieScope(ctx context.Context, siteRecord *model.
 		}
 
 		bodyBytes, readErr := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if readErr != nil {
 			if !shouldRetrySiteReadTransport(ctx, method, attempt, readErr) {
 				return nil, cookieHeader, readErr
@@ -1435,7 +1435,7 @@ func anyRouterSolveAcwScV2(html string) string {
 		if err != nil {
 			return ""
 		}
-		builder.WriteString(fmt.Sprintf("%02x", byte(left)^byte(right)))
+		_, _ = fmt.Fprintf(&builder, "%02x", byte(left)^byte(right))
 	}
 	return builder.String()
 }
