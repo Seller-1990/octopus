@@ -1,10 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ChevronDown, ChevronRight, RefreshCw, Search, SearchX } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePriceCompare } from '@/api/endpoints/model-pricing';
 import {
+    useCatalogPriceOverview,
     useModelCatalog,
     useSyncModelCatalog,
 } from '@/api/endpoints/model-catalog';
@@ -15,13 +16,13 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import {
     type AvailabilityFilter,
-    type CanonicalCompareEntry,
     type ComparableQuote,
+    type OverviewCompareEntry,
     type UnifiedSortKey,
-    buildCanonicalCompareEntries,
-    filterCanonicalCompareEntries,
+    buildOverviewCompareEntries,
+    filterOverviewCompareEntries,
     getQuoteCheck,
-    sortCanonicalCompareEntries,
+    sortOverviewCompareEntries,
 } from './model-compare-state';
 import { formatUSD, PriceComparePanel } from './PriceComparePanel';
 
@@ -41,6 +42,7 @@ export function UnifiedModelTable({
     const t = useTranslations('model.workspace');
     const tu = useTranslations('model.unified');
     const catalog = useModelCatalog();
+    const priceOverview = useCatalogPriceOverview();
     const syncCatalog = useSyncModelCatalog();
 
     const [availability, setAvailability] = useState<AvailabilityFilter>('all');
@@ -49,39 +51,13 @@ export function UnifiedModelTable({
     const [expandedModel, setExpandedModel] = useState<string | null>(initialExpandedModel ?? null);
     const [detailModel, setDetailModel] = useState<string | null>(null);
 
-    const aliasToCanonical = useMemo(() => {
-        const map = new Map<string, string>();
-        for (const model of catalog.data ?? []) {
-            map.set(model.name.toLowerCase(), model.name);
-            for (const alias of model.aliases) map.set(alias.alias.toLowerCase(), model.name);
-            for (const candidate of model.route_candidates) {
-                map.set(candidate.upstream_model_name.toLowerCase(), model.name);
-            }
-        }
-        return map;
-    }, [catalog.data]);
-
-    // 全量比价行与 PriceComparePanel 共用 usePriceCompare，零新增价格公式。
-    const { data: compareData } = usePriceCompare('');
-    const quotesByModel = useMemo(() => {
-        const map = new Map<string, ComparableQuote[]>();
-        for (const row of compareData?.rows ?? []) {
-            const canonical = aliasToCanonical.get(row.site_name.toLowerCase());
-            if (!canonical) continue;
-            const list = map.get(canonical) ?? [];
-            list.push(row);
-            map.set(canonical, list);
-        }
-        return map;
-    }, [compareData?.rows, aliasToCanonical]);
-
     const entries = useMemo(
-        () => buildCanonicalCompareEntries(catalog.data ?? [], quotesByModel),
-        [catalog.data, quotesByModel],
+        () => buildOverviewCompareEntries(catalog.data ?? [], priceOverview.data ?? []),
+        [catalog.data, priceOverview.data],
     );
     const visible = useMemo(
-        () => sortCanonicalCompareEntries(
-            filterCanonicalCompareEntries(entries, availability, query),
+        () => sortOverviewCompareEntries(
+            filterOverviewCompareEntries(entries, availability, query),
             sortKey,
         ),
         [entries, availability, query, sortKey],
@@ -102,8 +78,8 @@ export function UnifiedModelTable({
 
     const segments: Array<{ id: AvailabilityFilter; label: string; count: number }> = [
         { id: 'all', label: tu('filter.all'), count: entries.length },
-        { id: 'priced', label: tu('filter.priced'), count: entries.filter((entry) => entry.quoteCount > 0).length },
-        { id: 'unpriced', label: tu('filter.unpriced'), count: entries.filter((entry) => entry.quoteCount === 0).length },
+        { id: 'priced', label: tu('filter.priced'), count: entries.filter((entry) => entry.comparableQuoteCount > 0).length },
+        { id: 'unpriced', label: tu('filter.unpriced'), count: entries.filter((entry) => entry.comparableQuoteCount === 0).length },
     ];
 
     return (
@@ -178,6 +154,14 @@ export function UnifiedModelTable({
                 </label>
             </div>
 
+            {priceOverview.error && !priceOverview.data ? (
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                    <span>{tu('priceLoadFailed')}</span>
+                    <Button type="button" variant="outline" size="sm" onClick={() => void priceOverview.refetch()}>
+                        {tu('retry')}
+                    </Button>
+                </div>
+            ) : null}
             {catalog.error && !catalog.data ? (
                 <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
                     <AlertCircle className="mb-2 size-4" />
@@ -221,6 +205,7 @@ export function UnifiedModelTable({
                     ) : null}
                 </div>
             )}
+            <p className="px-1 text-[11px] leading-relaxed text-muted-foreground">{tu('priceNote')}</p>
             <div className="h-1 pb-24 md:hidden" aria-hidden />
             {detailModel ? (
                 <DetailCompareDialog key={detailModel} model={detailModel} onClose={() => setDetailModel(null)} />
@@ -235,7 +220,7 @@ function CanonicalPriceRow({
     onToggle,
     onOpenDetail,
 }: {
-    entry: CanonicalCompareEntry;
+    entry: OverviewCompareEntry;
     expanded: boolean;
     onToggle: () => void;
     onOpenDetail: () => void;
@@ -243,7 +228,7 @@ function CanonicalPriceRow({
     const tu = useTranslations('model.unified');
     const tp = useTranslations('model.priceCompare');
     const panelId = `model-compare-inline-${entry.model.id}`;
-    const pendingCount = entry.unknownMultiplierCount + entry.unknownPriceCount;
+    const pendingCount = entry.nonComparableCount;
 
     return (
         <>
@@ -273,7 +258,7 @@ function CanonicalPriceRow({
                     <span className="text-muted-foreground text-xs"> / {entry.model.route_candidates.length}</span>
                 </td>
                 <td className="px-3 py-2 text-right font-medium tabular-nums">
-                    {formatUSD(entry.bestOutputUsd)}
+                    {formatUSD(entry.bestCostUsd)}
                 </td>
                 <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                     {formatRange(entry.lowestRangeUsd, entry.highestRangeUsd)}
@@ -451,6 +436,13 @@ function InlineCompare({
 
 function DetailCompareDialog({ model, onClose }: { model: string; onClose: () => void }) {
     const tu = useTranslations('model.unified');
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') onClose();
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [onClose]);
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label={tu('detailTitle')}>
             <div className="flex max-h-[90vh] w-full max-w-6xl flex-col gap-3 rounded-xl border bg-background p-4 shadow-xl">

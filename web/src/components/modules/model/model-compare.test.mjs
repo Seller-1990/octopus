@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-    buildCanonicalCompareEntries,
-    filterCanonicalCompareEntries,
+    buildOverviewCompareEntries,
+    filterOverviewCompareEntries,
+    getQuoteCheck,
     isKnownMultiplierQuote,
-    selectCanonicalCompareEntries,
-    sortCanonicalCompareEntries,
+    selectOverviewCompareEntries,
+    sortOverviewCompareEntries,
 } from './model-compare-state.ts';
 
 function makeModel(id, name, aliases = [], upstreams = []) {
@@ -19,117 +20,122 @@ function makeModel(id, name, aliases = [], upstreams = []) {
     };
 }
 
-function makeQuote(quote_id, overrides = {}) {
+function makeOverviewQuote(overrides = {}) {
     return {
-        quote_id,
-        site_id: quote_id,
-        site_name: `site-${quote_id}`,
-        site_account_name: '',
-        group_key: 'default',
-        observed_at: '2026-12-26T00:00:00Z',
-        stale: false,
-        manual_override: false,
-        input_usd: 1,
-        output_usd: 2,
-        group_multiplier: 1,
-        group_multiplier_known: true,
+        route_candidate_id: 1,
+        site_id: 10,
+        comparable: true,
+        cost_usd: 5,
+        upstream_model_name: 'up',
         ...overrides,
     };
 }
 
-test('unknown multiplier and invalid prices never become the lowest effective price', () => {
+test('non-comparable zero-cost sentinel rows never become the cheapest reference price', () => {
     const model = makeModel(1, 'gpt-5');
-    const quotes = [
-        makeQuote(1, { output_usd: 0.2, input_usd: 0.1, group_multiplier_known: false, group_multiplier: 0.2 }),
-        makeQuote(2, { output_usd: null, input_usd: null, group_multiplier_known: true }),
-        makeQuote(3, { output_usd: 3, input_usd: 1.5 }),
-        makeQuote(4, { output_usd: 2, input_usd: 1 }),
-    ];
-    const [entry] = buildCanonicalCompareEntries([model], new Map([['gpt-5', quotes]]));
-
-    assert.equal(isKnownMultiplierQuote(quotes[0]), false);
+    const overview = [{
+        canonical_model_id: 1,
+        prices: [
+            makeOverviewQuote({ route_candidate_id: 11, comparable: false, cost_usd: 0 }),
+            makeOverviewQuote({ route_candidate_id: 12, comparable: false, cost_usd: undefined }),
+            makeOverviewQuote({ route_candidate_id: 13, comparable: true, cost_usd: 8 }),
+            makeOverviewQuote({ route_candidate_id: 14, comparable: true, cost_usd: 6 }),
+        ],
+    }];
+    const [entry] = buildOverviewCompareEntries([model], overview);
     assert.equal(entry.quoteCount, 4);
-    assert.equal(entry.knownQuoteCount, 2);
-    assert.equal(entry.unknownMultiplierCount, 1);
-    assert.equal(entry.unknownPriceCount, 1);
-    assert.equal(entry.bestQuote.quote_id, 4);
-    assert.equal(entry.bestOutputUsd, 2);
-    assert.equal(entry.lowestRangeUsd, 2);
-    assert.equal(entry.highestRangeUsd, 3);
+    assert.equal(entry.comparableQuoteCount, 2);
+    assert.equal(entry.nonComparableCount, 2);
+    assert.equal(entry.bestCostUsd, 6);
+    assert.equal(entry.lowestRangeUsd, 6);
+    assert.equal(entry.highestRangeUsd, 8);
 });
 
-test('all-unknown-multiplier quotes leave the best price empty without inventing a range', () => {
-    const model = makeModel(1, 'only-unknown');
-    const quotes = [makeQuote(1, { group_multiplier_known: false })];
-    const [entry] = buildCanonicalCompareEntries([model], new Map([['only-unknown', quotes]]));
-
+test('all-non-comparable quotes leave best price and range null', () => {
+    const model = makeModel(1, 'unknown-only');
+    const overview = [{
+        canonical_model_id: 1,
+        prices: [makeOverviewQuote({ comparable: false, cost_usd: 0 })],
+    }];
+    const [entry] = buildOverviewCompareEntries([model], overview);
     assert.equal(entry.quoteCount, 1);
-    assert.equal(entry.knownQuoteCount, 0);
-    assert.equal(entry.bestQuote, null);
-    assert.equal(entry.bestOutputUsd, null);
+    assert.equal(entry.comparableQuoteCount, 0);
+    assert.equal(entry.bestCostUsd, null);
     assert.equal(entry.lowestRangeUsd, null);
     assert.equal(entry.highestRangeUsd, null);
 });
 
-test('availability segments split priced and unpriced models exactly', () => {
-    const models = [makeModel(1, 'a'), makeModel(2, 'b'), makeModel(3, 'c')];
-    const byModel = new Map([['a', [makeQuote(1)]]]);
-    const entries = buildCanonicalCompareEntries(models, byModel);
+test('association is strictly by numeric canonical_model_id not site or text names', () => {
+    const models = [makeModel(1, 'alpha'), makeModel(2, 'beta')];
+    const overview = [{
+        canonical_model_id: 2,
+        prices: [makeOverviewQuote({ site_id: 999, cost_usd: 3, upstream_model_name: 'totally-unrelated' })],
+    }];
+    const [a, b] = buildOverviewCompareEntries(models, overview);
+    assert.equal(a.quoteCount, 0);
+    assert.equal(a.bestCostUsd, null);
+    assert.equal(b.quoteCount, 1);
+    assert.equal(b.bestCostUsd, 3);
+});
 
+test('availability segments split comparable priced and unpriced models exactly', () => {
+    const models = [makeModel(1, 'a'), makeModel(2, 'b'), makeModel(3, 'c')];
+    const overview = [
+        { canonical_model_id: 1, prices: [makeOverviewQuote({ cost_usd: 2 })] },
+        { canonical_model_id: 3, prices: [makeOverviewQuote({ comparable: false, cost_usd: 0 })] },
+    ];
+    const entries = buildOverviewCompareEntries(models, overview);
     assert.deepEqual(
-        filterCanonicalCompareEntries(entries, 'priced', '').map((entry) => entry.model.name),
+        filterOverviewCompareEntries(entries, 'priced', '').map((entry) => entry.model.name),
         ['a'],
     );
     assert.deepEqual(
-        filterCanonicalCompareEntries(entries, 'unpriced', '').map((entry) => entry.model.name),
+        filterOverviewCompareEntries(entries, 'unpriced', '').map((entry) => entry.model.name),
         ['b', 'c'],
     );
-    assert.equal(filterCanonicalCompareEntries(entries, 'all', '').length, 3);
+    assert.equal(filterOverviewCompareEntries(entries, 'all', '').length, 3);
 });
 
-test('price range uses only known quotes and handles empty quotes deterministically', () => {
+test('price range uses comparable cost_usd only and handles empty deterministically', () => {
     const models = [makeModel(1, 'empty'), makeModel(2, 'single'), makeModel(3, 'range')];
-    const byModel = new Map([
-        ['single', [makeQuote(1, { output_usd: 4.5 })]],
-        ['range', [
-            makeQuote(2, { output_usd: 8 }),
-            makeQuote(3, { output_usd: 1.25 }),
-            makeQuote(4, { output_usd: 3 }),
-        ]],
-    ]);
-    const entries = buildCanonicalCompareEntries(models, byModel);
-
+    const overview = [
+        { canonical_model_id: 2, prices: [makeOverviewQuote({ cost_usd: 4.5 })] },
+        {
+            canonical_model_id: 3,
+            prices: [
+                makeOverviewQuote({ cost_usd: 8 }),
+                makeOverviewQuote({ cost_usd: 1.25 }),
+                makeOverviewQuote({ comparable: false, cost_usd: 0 }),
+                makeOverviewQuote({ cost_usd: 3 }),
+            ],
+        },
+    ];
+    const entries = buildOverviewCompareEntries(models, overview);
     assert.deepEqual(
         entries.map((entry) => [entry.lowestRangeUsd, entry.highestRangeUsd]),
         [[null, null], [4.5, 4.5], [1.25, 8]],
     );
 });
 
-test('sorting is stable by name tie-break for price and quote count', () => {
-    const models = [
-        makeModel(1, 'zebra'),
-        makeModel(2, 'alpha'),
-        makeModel(3, 'mute'),
-        makeModel(4, 'beta'),
+test('sorting is stable by name tie-break for bestCostUsd and quote count', () => {
+    const models = [makeModel(1, 'zebra'), makeModel(2, 'alpha'), makeModel(3, 'mute'), makeModel(4, 'beta')];
+    const overview = [
+        { canonical_model_id: 1, prices: [makeOverviewQuote({ cost_usd: 5 }), makeOverviewQuote({ cost_usd: 9 })] },
+        { canonical_model_id: 2, prices: [makeOverviewQuote({ cost_usd: 5 })] },
+        { canonical_model_id: 3, prices: [makeOverviewQuote({ cost_usd: 20 })] },
+        { canonical_model_id: 4, prices: [makeOverviewQuote({ cost_usd: 2 })] },
     ];
-    const byModel = new Map([
-        ['zebra', [makeQuote(1, { output_usd: 5 }), makeQuote(2, { output_usd: 9 })]],
-        ['alpha', [makeQuote(3, { output_usd: 5 })]],
-        ['mute', [makeQuote(4, { output_usd: 20 })]],
-        ['beta', [makeQuote(5, { output_usd: 2 })]],
-    ]);
-    const entries = buildCanonicalCompareEntries(models, byModel);
-
+    const entries = buildOverviewCompareEntries(models, overview);
     assert.deepEqual(
-        sortCanonicalCompareEntries(entries, 'best_usd_asc').map((entry) => entry.model.name),
+        sortOverviewCompareEntries(entries, 'best_usd_asc').map((entry) => entry.model.name),
         ['beta', 'alpha', 'zebra', 'mute'],
     );
     assert.deepEqual(
-        sortCanonicalCompareEntries(entries, 'quote_count_desc').map((entry) => entry.model.name),
+        sortOverviewCompareEntries(entries, 'quote_count_desc').map((entry) => entry.model.name),
         ['zebra', 'alpha', 'beta', 'mute'],
     );
     assert.deepEqual(
-        sortCanonicalCompareEntries(entries, 'name').map((entry) => entry.model.name),
+        sortOverviewCompareEntries(entries, 'name').map((entry) => entry.model.name),
         ['alpha', 'beta', 'mute', 'zebra'],
     );
 });
@@ -139,22 +145,31 @@ test('search matches canonical name, aliases and upstream channel model names', 
         makeModel(1, 'gpt-5', ['gpt5-chat'], ['azure/gpt-5-pro', 'openai/gpt-5']),
         makeModel(2, 'claude-sonnet'),
     ];
-    const byModel = new Map([['gpt-5', [makeQuote(1)]]]);
-
+    const overview = [{ canonical_model_id: 1, prices: [makeOverviewQuote({ cost_usd: 4 })] }];
     for (const keyword of ['gpt-5', 'GPT5-CHAT', 'azure/gpt-5-pro', 'openai/gpt-5']) {
-        const result = selectCanonicalCompareEntries(models, byModel, {
+        const result = selectOverviewCompareEntries(models, overview, {
             availability: 'all',
             query: keyword,
             sortKey: 'best_usd_asc',
         });
         assert.deepEqual(result.map((entry) => entry.model.id), [1], keyword);
     }
-    assert.equal(
-        selectCanonicalCompareEntries(models, byModel, {
-            availability: 'priced',
-            query: 'azure/gpt-5-pro',
-            sortKey: 'best_usd_asc',
-        }).length,
-        1,
-    );
+});
+
+test('inline per-model price compare still rejects unknown multiplier and unknown prices', () => {
+    const base = {
+        quote_id: 1,
+        site_id: 1,
+        site_name: 's',
+        site_account_name: 'a',
+        group_key: 'g',
+        observed_at: '2026-12-26T00:00:00Z',
+        stale: false,
+        manual_override: false,
+        group_multiplier: 1,
+    };
+    assert.equal(isKnownMultiplierQuote({ ...base, input_usd: 1, output_usd: 2, group_multiplier_known: false }), false);
+    assert.equal(getQuoteCheck({ ...base, input_usd: 1, output_usd: 2, group_multiplier_known: false }), 'multiplier_unknown');
+    assert.equal(getQuoteCheck({ ...base, input_usd: null, output_usd: 2, group_multiplier_known: true }), 'price_unknown');
+    assert.equal(getQuoteCheck({ ...base, input_usd: 1, output_usd: 2, group_multiplier_known: true }), 'known');
 });

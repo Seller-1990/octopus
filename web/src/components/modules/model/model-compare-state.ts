@@ -9,6 +9,7 @@ export type SearchableModel = {
     route_candidates: ReadonlyArray<{ upstream_model_name: string }>;
 };
 
+// ComparableQuote 供行内展开的 /model/pricing/compare 行使用（每百万 token 分项 USD 价）。
 export type ComparableQuote = {
     quote_id: number;
     site_id: number;
@@ -27,22 +28,6 @@ export type ComparableQuote = {
 
 export type QuoteCheck = 'known' | 'multiplier_unknown' | 'price_unknown';
 
-export type CanonicalCompareEntry = {
-    model: SearchableModel;
-    searchText: string;
-    aliasText: string;
-    quotes: ComparableQuote[];
-    quoteCount: number;
-    knownQuoteCount: number;
-    unknownMultiplierCount: number;
-    unknownPriceCount: number;
-    bestQuote: ComparableQuote | null;
-    bestOutputUsd: number | null;
-    bestInputUsd: number | null;
-    lowestRangeUsd: number | null;
-    highestRangeUsd: number | null;
-};
-
 function finitePositive(value: number | null | undefined): value is number {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
@@ -59,40 +44,74 @@ export function getQuoteCheck(quote: ComparableQuote): QuoteCheck {
     return 'known';
 }
 
-export function buildCanonicalCompareEntries(
+// OverviewQuote 来自 /api/v1/model/catalog/prices 的 CatalogPriceSummary。
+// cost_usd 是后端算好的每百万 token（输入+输出之和）美元参考成本；
+// 不可比行的 cost_usd 在 Go 侧是零值 0，必须先看 comparable === true 才能采用。
+export type OverviewQuote = {
+    route_candidate_id: number;
+    site_id: number;
+    comparable: boolean;
+    cost_usd?: number;
+    upstream_model_name: string;
+};
+
+export type OverviewQuoteGroup = {
+    canonical_model_id: number;
+    prices: ReadonlyArray<OverviewQuote>;
+};
+
+export type OverviewCompareEntry = {
+    model: SearchableModel;
+    searchText: string;
+    aliasText: string;
+    quotes: OverviewQuote[];
+    quoteCount: number;
+    comparableQuoteCount: number;
+    nonComparableCount: number;
+    bestCostUsd: number | null;
+    lowestRangeUsd: number | null;
+    highestRangeUsd: number | null;
+};
+
+export function isComparableOverviewQuote(quote: OverviewQuote): boolean {
+    return quote.comparable === true && finitePositive(quote.cost_usd);
+}
+
+export function buildOverviewCompareEntries(
     models: ReadonlyArray<SearchableModel>,
-    quotesByModel: ReadonlyMap<string, ReadonlyArray<ComparableQuote>>,
-): CanonicalCompareEntry[] {
+    overview: ReadonlyArray<OverviewQuoteGroup>,
+): OverviewCompareEntry[] {
+    // 严格按后端外键 canonical_model_id 关联，绝不用站点名或文本猜测模型归属。
+    const byCanonicalId = new Map<number, OverviewQuote[]>();
+    for (const group of overview) {
+        if (!Number.isInteger(group.canonical_model_id)) continue;
+        const list = byCanonicalId.get(group.canonical_model_id) ?? [];
+        for (const quote of group.prices ?? []) list.push(quote);
+        byCanonicalId.set(group.canonical_model_id, list);
+    }
+
     return models.map((model) => {
-        const quotes = [...(quotesByModel.get(model.name) ?? [])];
-        const knownQuotes = quotes.filter(isKnownMultiplierQuote);
-        let unknownMultiplierCount = 0;
-        let unknownPriceCount = 0;
-        for (const quote of quotes) {
-            const check = getQuoteCheck(quote);
-            if (check === 'multiplier_unknown') unknownMultiplierCount += 1;
-            if (check === 'price_unknown') unknownPriceCount += 1;
-        }
-        let bestQuote: ComparableQuote | null = null;
+        const quotes = byCanonicalId.get(model.id) ?? [];
+        let comparableQuoteCount = 0;
+        let nonComparableCount = 0;
         let lowestRangeUsd: number | null = null;
         let highestRangeUsd: number | null = null;
+        let bestCostUsd: number | null = null;
 
-        for (const quote of knownQuotes) {
-            const outputUsd = quote.output_usd as number;
-            if (lowestRangeUsd === null || outputUsd < lowestRangeUsd) lowestRangeUsd = outputUsd;
-            if (highestRangeUsd === null || outputUsd > highestRangeUsd) highestRangeUsd = outputUsd;
-            if (
-                bestQuote === null
-                || outputUsd < (bestQuote.output_usd as number)
-                || (outputUsd === bestQuote.output_usd && quote.quote_id < bestQuote.quote_id)
-            ) {
-                bestQuote = quote;
+        for (const quote of quotes) {
+            if (!isComparableOverviewQuote(quote)) {
+                nonComparableCount += 1;
+                continue;
             }
+            comparableQuoteCount += 1;
+            const cost = quote.cost_usd as number;
+            if (lowestRangeUsd === null || cost < lowestRangeUsd) lowestRangeUsd = cost;
+            if (highestRangeUsd === null || cost > highestRangeUsd) highestRangeUsd = cost;
+            if (bestCostUsd === null || cost < bestCostUsd) bestCostUsd = cost;
         }
 
         const aliases = model.aliases.map((alias) => alias.alias);
         const upstreamNames = model.route_candidates.map((candidate) => candidate.upstream_model_name);
-
         return {
             model,
             searchText: [model.name, model.normalized_name, ...aliases, ...upstreamNames]
@@ -101,36 +120,33 @@ export function buildCanonicalCompareEntries(
             aliasText: [...aliases, ...upstreamNames].join(' · '),
             quotes,
             quoteCount: quotes.length,
-            knownQuoteCount: knownQuotes.length,
-            unknownMultiplierCount,
-            unknownPriceCount,
-            bestQuote,
-            bestOutputUsd: bestQuote ? (bestQuote.output_usd as number) : null,
-            bestInputUsd: bestQuote ? (bestQuote.input_usd as number) : null,
+            comparableQuoteCount,
+            nonComparableCount,
+            bestCostUsd,
             lowestRangeUsd,
             highestRangeUsd,
         };
     });
 }
 
-export function filterCanonicalCompareEntries(
-    entries: ReadonlyArray<CanonicalCompareEntry>,
+export function filterOverviewCompareEntries(
+    entries: ReadonlyArray<OverviewCompareEntry>,
     availability: AvailabilityFilter,
     query: string,
-): CanonicalCompareEntry[] {
+): OverviewCompareEntry[] {
     const keyword = query.trim().toLowerCase();
     return entries.filter((entry) => {
-        if (availability === 'priced' && entry.quoteCount === 0) return false;
-        if (availability === 'unpriced' && entry.quoteCount > 0) return false;
+        if (availability === 'priced' && entry.comparableQuoteCount === 0) return false;
+        if (availability === 'unpriced' && entry.comparableQuoteCount > 0) return false;
         if (keyword && !entry.searchText.includes(keyword)) return false;
         return true;
     });
 }
 
-export function sortCanonicalCompareEntries(
-    entries: ReadonlyArray<CanonicalCompareEntry>,
+export function sortOverviewCompareEntries(
+    entries: ReadonlyArray<OverviewCompareEntry>,
     sortKey: UnifiedSortKey,
-): CanonicalCompareEntry[] {
+): OverviewCompareEntry[] {
     return [...entries].sort((left, right) => {
         if (sortKey === 'name') {
             return left.model.name.localeCompare(right.model.name)
@@ -141,8 +157,8 @@ export function sortCanonicalCompareEntries(
                 || left.model.name.localeCompare(right.model.name)
                 || left.model.id - right.model.id;
         }
-        const leftPrice = left.bestOutputUsd;
-        const rightPrice = right.bestOutputUsd;
+        const leftPrice = left.bestCostUsd;
+        const rightPrice = right.bestCostUsd;
         if (leftPrice !== null && rightPrice !== null && leftPrice !== rightPrice) {
             return leftPrice - rightPrice;
         }
@@ -153,12 +169,12 @@ export function sortCanonicalCompareEntries(
     });
 }
 
-export function selectCanonicalCompareEntries(
+export function selectOverviewCompareEntries(
     models: ReadonlyArray<SearchableModel>,
-    quotesByModel: ReadonlyMap<string, ReadonlyArray<ComparableQuote>>,
+    overview: ReadonlyArray<OverviewQuoteGroup>,
     options: { availability: AvailabilityFilter; query: string; sortKey: UnifiedSortKey },
-): CanonicalCompareEntry[] {
-    const entries = buildCanonicalCompareEntries(models, quotesByModel);
-    const filtered = filterCanonicalCompareEntries(entries, options.availability, options.query);
-    return sortCanonicalCompareEntries(filtered, options.sortKey);
+): OverviewCompareEntry[] {
+    const entries = buildOverviewCompareEntries(models, overview);
+    const filtered = filterOverviewCompareEntries(entries, options.availability, options.query);
+    return sortOverviewCompareEntries(filtered, options.sortKey);
 }

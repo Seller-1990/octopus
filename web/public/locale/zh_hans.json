@@ -920,32 +920,34 @@
       "syncResult": "变更 {canonical} 个 Canonical Model、{candidates} 个候选",
       "syncFailed": "目录同步失败",
       "loadFailed": "目录加载失败：{message}",
+      "priceLoadFailed": "参考价加载失败，当前未显示可比价格，可点击重试。",
+      "priceNote": "注：折叠行参考价为后端计算的每百万 token（输入+输出之和）美元成本，仅统计可折算报价，暂不可比项不计入最低价；行内展开可查看各渠道输入/输出分项 USD 到手价与倍率状态。",
       "retry": "重试",
       "empty": "没有符合当前筛选的模型",
       "searchPlaceholder": "搜索标准模型名、别名或上游模型名",
       "sortLabel": "排序",
       "sort": {
-        "bestUsdAsc": "到手价从低到高",
+        "bestUsdAsc": "每百万 token 参考成本从低到高",
         "name": "模型名称",
-        "quoteCountDesc": "可用路由数从多到少"
+        "quoteCountDesc": "报价数从多到少"
       },
       "filter": {
         "ariaLabel": "报价可用性筛选",
         "all": "全部",
-        "priced": "有可用渠道",
-        "unpriced": "未挂载报价"
+        "priced": "有可比报价",
+        "unpriced": "暂无可比价"
       },
       "columns": {
         "model": "标准模型名与别名 / 渠道模型",
-        "quotes": "可用渠道 / 报价数",
-        "bestOutput": "最低到手输出价",
-        "range": "到手价区间",
+        "quotes": "报价数 / 路由候选数",
+        "bestOutput": "最低参考成本",
+        "range": "参考成本区间",
         "action": "操作"
       },
       "badge": {
         "unpriced": "未挂载报价",
         "priceUnknown": "价格未知",
-        "pendingMultiplier": "{count} 条倍率待核"
+        "pendingMultiplier": "{count} 条暂不可比"
       },
       "compareInline": "行内比价",
       "openDetail": "查看完整比价与调优",
