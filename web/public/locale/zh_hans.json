@@ -58,7 +58,8 @@
     "apikey": "密钥",
     "setting": "设置",
     "circuit": "熔断",
-    "visionbridge": "视觉桥"
+    "visionbridge": "视觉桥",
+    "siteSyncBadge": "{count} 个站点同步异常"
   },
   "toolbar": {
     "search": {
@@ -1264,10 +1265,44 @@
     }
   },
   "log": {
+    "outcomeClass": {
+      "outcomeSuccess": "成功",
+      "outcomeCancel": "客户端取消",
+      "outcomeTimeout": "上游超时",
+      "outcomeFail": "上游失败",
+      "outcomePending": "结果待确认"
+    },
+    "diagnostics": {
+      "openButton": "诊断",
+      "title": "诊断瀑布",
+      "close": "关闭诊断抽屉",
+      "attemptCount": "尝试次数",
+      "totalTime": "总耗时",
+      "firstTokenTime": "首字耗时",
+      "waterfallTitle": "尝试瀑布",
+      "recoveredAfterFailures": "内部 {count} 次尝试失败后恢复并返回成功",
+      "loading": "正在加载尝试明细",
+      "loadFailed": "尝试明细加载失败：{message}",
+      "retry": "重试",
+      "noAttempts": "该日志没有尝试明细",
+      "attemptSuccess": "成功",
+      "attemptCanceled": "客户端取消",
+      "attemptTimeout": "超时",
+      "attemptFailed": "失败",
+      "attemptInactive": "未执行",
+      "attribution": "归因",
+      "attributionUpstream": "上游",
+      "attributionClient": "客户端",
+      "attributionRelay": "中继",
+      "attributionPolicy": "策略",
+      "evidence": "完成证据",
+      "message": "完整信息"
+    },
     "list": {
       "noMore": "没有更多日志了",
       "loadFailed": "日志加载失败：{message}",
       "retry": "重试",
+      "resultSummary": "共 {total} 条日志：成功 {success} 条，客户端取消 {client_canceled} 条，上游超时 {upstream_timeout} 条，上游失败 {upstream_failed} 条，结果待确认 {indeterminate} 条",
       "streamDisconnected": "实时日志连接已断开",
       "streamTokenFailed": "获取实时日志流令牌失败",
       "empty": "暂无日志",

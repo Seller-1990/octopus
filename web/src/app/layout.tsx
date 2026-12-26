@@ -1,4 +1,5 @@
 import "./globals.css";
+import { MotionConfig } from "motion/react";
 import { ThemeProvider } from "@/provider/theme";
 import { Toaster } from "@/components/ui/sonner"
 import { LocaleProvider } from "@/provider/locale";
@@ -113,14 +114,16 @@ export default function RootLayout({
         </div>
         <ServiceWorkerRegister />
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-          <QueryProvider>
-            <LocaleProvider>
-              <TooltipProvider>
-                {children}
-                <Toaster />
-              </TooltipProvider>
-            </LocaleProvider>
-          </QueryProvider>
+          <MotionConfig reducedMotion="user">
+            <QueryProvider>
+              <LocaleProvider>
+                <TooltipProvider>
+                  {children}
+                  <Toaster />
+                </TooltipProvider>
+              </LocaleProvider>
+            </QueryProvider>
+          </MotionConfig>
         </ThemeProvider>
       </body>
     </html>

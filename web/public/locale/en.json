@@ -58,7 +58,8 @@
     "apikey": "API Key",
     "setting": "Setting",
     "circuit": "Circuit",
-    "visionbridge": "Vision Bridge"
+    "visionbridge": "Vision Bridge",
+    "siteSyncBadge": "{count} sites with sync errors"
   },
   "toolbar": {
     "search": {
@@ -1264,10 +1265,44 @@
     }
   },
   "log": {
+    "outcomeClass": {
+      "outcomeSuccess": "Success",
+      "outcomeCancel": "Client canceled",
+      "outcomeTimeout": "Upstream timeout",
+      "outcomeFail": "Upstream failed",
+      "outcomePending": "Result pending"
+    },
+    "diagnostics": {
+      "openButton": "Diagnostics",
+      "title": "Diagnostics waterfall",
+      "close": "Close diagnostics drawer",
+      "attemptCount": "Attempts",
+      "totalTime": "Total time",
+      "firstTokenTime": "First token",
+      "waterfallTitle": "Attempt waterfall",
+      "recoveredAfterFailures": "Recovered after {count} failed internal attempts and returned success",
+      "loading": "Loading attempt details",
+      "loadFailed": "Failed to load attempt details: {message}",
+      "retry": "Retry",
+      "noAttempts": "No attempt details for this log",
+      "attemptSuccess": "Success",
+      "attemptCanceled": "Client canceled",
+      "attemptTimeout": "Timeout",
+      "attemptFailed": "Failed",
+      "attemptInactive": "Not executed",
+      "attribution": "Attribution",
+      "attributionUpstream": "Upstream",
+      "attributionClient": "Client",
+      "attributionRelay": "Relay",
+      "attributionPolicy": "Policy",
+      "evidence": "Completion evidence",
+      "message": "Full message"
+    },
     "list": {
       "noMore": "No more logs",
       "loadFailed": "Failed to load logs: {message}",
       "retry": "Retry",
+      "resultSummary": "{total} logs: {success} success, {client_canceled} client canceled, {upstream_timeout} upstream timeout, {upstream_failed} upstream failed, {indeterminate} pending",
       "streamDisconnected": "Live log connection disconnected",
       "streamTokenFailed": "Failed to get live log stream token",
       "empty": "No logs yet",

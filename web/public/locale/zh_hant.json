@@ -58,7 +58,8 @@
     "apikey": "金鑰",
     "setting": "設定",
     "circuit": "熔斷",
-    "visionbridge": "視覺橋"
+    "visionbridge": "視覺橋",
+    "siteSyncBadge": "{count} 個站點同步異常"
   },
   "toolbar": {
     "search": {
@@ -1264,10 +1265,44 @@
     }
   },
   "log": {
+    "outcomeClass": {
+      "outcomeSuccess": "成功",
+      "outcomeCancel": "用戶端取消",
+      "outcomeTimeout": "上游逾時",
+      "outcomeFail": "上游失敗",
+      "outcomePending": "結果待確認"
+    },
+    "diagnostics": {
+      "openButton": "診斷",
+      "title": "診斷瀑布",
+      "close": "關閉診斷抽屜",
+      "attemptCount": "嘗試次數",
+      "totalTime": "總耗時",
+      "firstTokenTime": "首字耗時",
+      "waterfallTitle": "嘗試瀑布",
+      "recoveredAfterFailures": "內部 {count} 次嘗試失敗後恢復並回傳成功",
+      "loading": "正在載入嘗試明細",
+      "loadFailed": "嘗試明細載入失敗：{message}",
+      "retry": "重試",
+      "noAttempts": "此日誌沒有嘗試明細",
+      "attemptSuccess": "成功",
+      "attemptCanceled": "用戶端取消",
+      "attemptTimeout": "逾時",
+      "attemptFailed": "失敗",
+      "attemptInactive": "未執行",
+      "attribution": "歸因",
+      "attributionUpstream": "上游",
+      "attributionClient": "用戶端",
+      "attributionRelay": "中繼",
+      "attributionPolicy": "策略",
+      "evidence": "完成證據",
+      "message": "完整資訊"
+    },
     "list": {
       "noMore": "沒有更多日誌了",
       "loadFailed": "日誌載入失敗：{message}",
       "retry": "重試",
+      "resultSummary": "共 {total} 則日誌：成功 {success} 則，用戶端取消 {client_canceled} 則，上游逾時 {upstream_timeout} 則，上游失敗 {upstream_failed} 則，結果待確認 {indeterminate} 則",
       "streamDisconnected": "即時日誌連線已中斷",
       "streamTokenFailed": "取得即時日誌串流權杖失敗",
       "empty": "暫無日誌",

@@ -6,6 +6,9 @@ import { useNavStore, type NavItem } from "@/components/modules/navbar"
 import { ROUTES } from "@/route/config"
 import { usePreload } from "@/route/use-preload"
 import { ENTRANCE_VARIANTS } from "@/lib/animations/fluid-transitions"
+import { useQueryClient } from "@tanstack/react-query"
+import type { Site } from "@/api/endpoints/site"
+import { computeNavHealthBadge } from "./nav-badge"
 import { useTranslations } from "next-intl"
 import {
     Tooltip,
@@ -18,6 +21,9 @@ export function NavBar() {
     const { activeItem, setActiveItem } = useNavStore()
     const { preload } = usePreload()
     const t = useTranslations("navbar")
+    const queryClient = useQueryClient()
+    const cachedSites = queryClient.getQueryData<Site[]>(["sites", "list"])
+    const siteHealthCount = computeNavHealthBadge(cachedSites)
 
     return (
         <div className="relative z-50 md:min-h-screen">
@@ -36,12 +42,15 @@ export function NavBar() {
                 >
                     {ROUTES.filter((route) => !route.hiddenFromNav).map((route, index) => {
                         const isActive = activeItem === route.id
+                        const badgeCount = route.id === "site" ? siteHealthCount : 0
                         return (
                             <Tooltip key={route.id} side="top">
                                 <TooltipTrigger asChild>
                                     <motion.button
                                         type="button"
-                                        aria-label={t(route.id)}
+                                        aria-label={badgeCount > 0
+                                          ? `${t(route.id)} · ${t("siteSyncBadge", { count: badgeCount })}`
+                                          : t(route.id)}
                                         aria-current={isActive ? "page" : undefined}
                                         onClick={() => setActiveItem(route.id as NavItem)}
                                         onMouseEnter={() => preload(route.id)}
@@ -71,6 +80,14 @@ export function NavBar() {
                                         <span className="relative z-10">
                                             <route.icon strokeWidth={2} />
                                         </span>
+                                        {badgeCount > 0 && (
+                                          <span
+                                            aria-hidden="true"
+                                            className="absolute -top-0.5 -right-0.5 z-20 flex min-w-4 items-center justify-center rounded-full bg-red-700 px-1 text-[10px] font-bold leading-4 text-white dark:bg-red-400 dark:text-zinc-950"
+                                          >
+                                            {badgeCount > 99 ? "99+" : badgeCount}
+                                          </span>
+                                        )}
                                     </motion.button>
                                 </TooltipTrigger>
                                 <TooltipContent>{t(route.id)}</TooltipContent>
