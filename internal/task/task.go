@@ -39,14 +39,71 @@ var (
 	taskOverruns        atomic.Uint64
 	taskOverrunGraceVal atomic.Int64
 	testAllowRegister   func() bool
+
+	shutdownDrainTimeout = 8 * time.Second
+	inFlightMu           sync.Mutex
+	inFlightCount        int
+	inFlightZeroCh       = closedSignalChan()
 )
+
+func closedSignalChan() chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}
 
 func init() {
 	taskOverrunGraceVal.Store(int64(taskOverrunGrace))
 }
 
-// StopAllTasks 停止所有已注册任务的调度循环（幂等）。
-// 正在执行的 fn 不受影响，仍由其自身 ctx 控制；停止后 ticker 不再触发新任务。
+// executeEntryFn 在 entry.fn() 本体真正执行期间持有在途计数。
+// 注意：runTaskFn 的看门狗超时只会返回包装 goroutine，不会终止内层 fn goroutine，
+// 因此计数必须挂在 fn 本体上直到其真实返回，避免停机在 fn 仍写 SQLite 时关闭 DB。
+func executeEntryFn(fn func()) {
+	inFlightMu.Lock()
+	if inFlightCount == 0 {
+		inFlightZeroCh = make(chan struct{})
+	}
+	inFlightCount++
+	inFlightMu.Unlock()
+
+	defer func() {
+		inFlightMu.Lock()
+		inFlightCount--
+		if inFlightCount == 0 {
+			close(inFlightZeroCh)
+		}
+		inFlightMu.Unlock()
+	}()
+	fn()
+}
+
+// drainInFlightTasks 在有界 timeout 内等待当前所有在途 fn 本体退出。
+func drainInFlightTasks(timeout time.Duration) bool {
+	inFlightMu.Lock()
+	zeroCh := inFlightZeroCh
+	remaining := inFlightCount
+	inFlightMu.Unlock()
+	if remaining == 0 {
+		return true
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-zeroCh:
+		return true
+	case <-timer.C:
+		inFlightMu.Lock()
+		left := inFlightCount
+		inFlightMu.Unlock()
+		log.Warnf("task shutdown drain timed out after %s with %d task fn(s) still running; continuing shutdown", timeout, left)
+		return false
+	}
+}
+
+// StopAllTasks 停止所有已注册任务的调度循环（幂等），并在有界预算内等待在途任务 fn 退出。
+// 在 LIFO shutdown 钩子中本钩子最先执行（task.Init 晚于 db.Close/flush 注册），
+// 保证停任务发生在 RelayLogFlushPending 和 db.Close 之前。
 func StopAllTasks() {
 	stopAllOnce.Do(func() {
 		tasksStopped.Store(true)
@@ -61,6 +118,7 @@ func StopAllTasks() {
 				close(entry.stopCh)
 			})
 		}
+		drainInFlightTasks(shutdownDrainTimeout)
 	})
 }
 
@@ -249,7 +307,7 @@ func triggerTask(entry *taskEntry, trigger string) {
 
 func runTaskFn(entry *taskEntry, trigger string) {
 	if entry.timeout <= 0 {
-		entry.fn()
+		executeEntryFn(entry.fn)
 		return
 	}
 	grace := time.Duration(taskOverrunGraceVal.Load())
@@ -257,8 +315,8 @@ func runTaskFn(entry *taskEntry, trigger string) {
 	defer deadline.Stop()
 	done := make(chan struct{})
 	go func() {
-		entry.fn()
-		close(done)
+		defer close(done)
+		executeEntryFn(entry.fn)
 	}()
 	select {
 	case <-done:
