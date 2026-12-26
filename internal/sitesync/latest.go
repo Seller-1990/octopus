@@ -1,6 +1,7 @@
 package sitesync
 
 import (
+	"sort"
 	"sync"
 	"time"
 )
@@ -8,22 +9,24 @@ import (
 // SiteBatchSummaryView 是最近一次同步/签到批次的可公开视图，
 // 供站点总览页做失败原因分组展示。
 type SiteBatchSummaryView struct {
-	Phase         SiteBatchPhase           `json:"phase"`
-	Trigger       SiteBatchTrigger         `json:"trigger"`
-	Total         int                      `json:"total"`
-	Attempted     int                      `json:"attempted"`
-	Success       int                      `json:"success"`
-	Partial       int                      `json:"partial"`
-	Failed        int                      `json:"failed"`
-	Skipped       int                      `json:"skipped"`
-	Warnings      int                      `json:"warnings"`
-	Canceled      bool                     `json:"canceled"`
-	CancelReason  SiteBatchReason          `json:"cancel_reason,omitempty"`
-	DurationMS    int64                    `json:"duration_ms"`
-	FinishedAt    time.Time                `json:"finished_at"`
-	FailureGroups []SiteBatchOutcomeGroup  `json:"failure_groups"`
-	WarningGroups []SiteBatchOutcomeGroup  `json:"warning_groups"`
-	Samples       []SiteBatchFailureSample `json:"samples,omitempty"`
+	Phase           SiteBatchPhase           `json:"phase"`
+	Trigger         SiteBatchTrigger         `json:"trigger"`
+	Total           int                      `json:"total"`
+	Attempted       int                      `json:"attempted"`
+	Success         int                      `json:"success"`
+	Partial         int                      `json:"partial"`
+	Failed          int                      `json:"failed"`
+	Skipped         int                      `json:"skipped"`
+	Warnings        int                      `json:"warnings"`
+	Canceled        bool                     `json:"canceled"`
+	CancelReason    SiteBatchReason          `json:"cancel_reason,omitempty"`
+	DurationMS      int64                    `json:"duration_ms"`
+	FinishedAt      time.Time                `json:"finished_at"`
+	Quarantined     int                      `json:"quarantined,omitempty"`
+	FailureGroups   []SiteBatchOutcomeGroup  `json:"failure_groups"`
+	WarningGroups   []SiteBatchOutcomeGroup  `json:"warning_groups"`
+	Samples         []SiteBatchFailureSample `json:"samples,omitempty"`
+	FailureAccounts []int                    `json:"failure_account_ids,omitempty"`
 }
 
 const maxLatestSamples = 12
@@ -53,8 +56,23 @@ func recordLatestSummary(s *SiteBatchSummary) {
 		CancelReason:  s.CancelReason,
 		DurationMS:    s.Duration.Milliseconds(),
 		FinishedAt:    time.Now(),
+		Quarantined:   s.QuarantinedSkipped,
 		FailureGroups: sortedSiteBatchGroups(s.failureGroups),
 		WarningGroups: sortedSiteBatchGroups(s.warningGroups),
+	}
+	failureAccounts := make(map[int]struct{})
+	for _, group := range view.FailureGroups {
+		for _, accountID := range group.AccountIDs {
+			failureAccounts[accountID] = struct{}{}
+		}
+	}
+	if len(failureAccounts) > 0 {
+		ids := make([]int, 0, len(failureAccounts))
+		for accountID := range failureAccounts {
+			ids = append(ids, accountID)
+		}
+		sort.Ints(ids)
+		view.FailureAccounts = ids
 	}
 	if len(s.Samples) > maxLatestSamples {
 		view.Samples = s.Samples[:maxLatestSamples]
@@ -78,4 +96,8 @@ func LatestBatchSummary(phase SiteBatchPhase) *SiteBatchSummaryView {
 		return latestSummaries.checkin
 	}
 	return latestSummaries.syncBatch
+}
+
+func MarkSyncAllTimeNow() {
+	markLastSyncAllTime()
 }

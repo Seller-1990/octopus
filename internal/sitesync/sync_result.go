@@ -20,13 +20,15 @@ const (
 )
 
 type siteGroupSyncResult struct {
-	GroupKey      string
-	GroupName     string
-	HasKey        bool
-	Status        siteGroupSyncStatus
-	Authoritative bool
-	ModelCount    int
-	Message       string
+	GroupKey        string
+	GroupName       string
+	Multiplier      *float64
+	MultiplierKnown *bool
+	HasKey          bool
+	Status          siteGroupSyncStatus
+	Authoritative   bool
+	ModelCount      int
+	Message         string
 }
 
 func hasAuthoritativeGroupSyncResult(results []siteGroupSyncResult) bool {
@@ -311,4 +313,14 @@ func exportSiteSyncGroupResults(results []siteGroupSyncResult) []model.SiteSyncG
 		})
 	}
 	return exported
+}
+
+func mergeSiteGroupMultiplierMetadata(results []siteGroupSyncResult, fromGroups map[string]siteGroupSyncResult) {
+	for index := range results {
+		key := model.NormalizeSiteGroupKey(results[index].GroupKey)
+		if source, ok := fromGroups[key]; ok && results[index].Multiplier == nil {
+			results[index].Multiplier = source.Multiplier
+			results[index].MultiplierKnown = source.MultiplierKnown
+		}
+	}
 }

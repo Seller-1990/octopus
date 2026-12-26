@@ -96,7 +96,7 @@ func syncAnyRouter(ctx context.Context, siteRecord *model.Site, account *model.S
 		userID,
 		siteModelSourceSync,
 		func(token model.SiteToken, allowGlobalFallback bool) (siteModelFetchResult, error) {
-			models, err := fetchModelsForSiteToken(ctx, siteRecord, account, token)
+			models, err := dedupedFetchModelsForSiteToken(ctx, siteRecord, account, token)
 			if (err != nil || len(models) == 0) && allowGlobalFallback {
 				fallbackModels, fallbackErr := fetchAnyRouterSessionModels(ctx, siteRecord, account, accessToken, userID)
 				if fallbackErr == nil && len(fallbackModels) > 0 {

@@ -858,6 +858,8 @@ func SiteAccountUpdate(req *model.SiteAccountUpdateRequest, ctx context.Context)
 		}
 		credentialUpdates := clearedVerificationCredentialFields()
 		credentialUpdates["credential_revision"] = gorm.Expr("credential_revision + 1")
+		credentialUpdates["last_auth_failure_class"] = ""
+		credentialUpdates["last_auth_failure_at"] = nil
 		if merged.CredentialType == model.SiteCredentialTypeCookie && encryptedSessionCookie != "" {
 			credentialUpdates["access_token"] = ""
 			credentialUpdates["session_cookie_encrypted"] = encryptedSessionCookie

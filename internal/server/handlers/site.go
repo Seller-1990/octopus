@@ -125,6 +125,10 @@ func init() {
 		AddRoute(router.NewRoute("/last-sync-time", http.MethodGet).Handle(getSiteLastSyncTime)).
 		AddRoute(router.NewRoute("/last-checkin-time", http.MethodGet).Handle(getSiteLastCheckinTime)).
 		AddRoute(router.NewRoute("/batch-summary", http.MethodGet).Handle(getSiteBatchSummary)).
+		AddRoute(router.NewRoute("/sync/subset", http.MethodPost).Handle(syncSiteAccountsSubset)).
+		AddRoute(router.NewRoute("/sync/preview", http.MethodPost).Handle(previewSiteSyncAccounts)).
+		AddRoute(router.NewRoute("/sync/status", http.MethodGet).Handle(getSiteSyncStatus)).
+		AddRoute(router.NewRoute("/health/triage", http.MethodGet).Handle(getSiteHealthTriage)).
 		AddRoute(router.NewRoute("/:id/available-models", http.MethodGet).Handle(getSiteAvailableModels))
 
 	router.NewGroupRouter("/api/v1/site").

@@ -178,6 +178,15 @@ func syncManagementPlatform(ctx context.Context, siteRecord *model.Site, account
 	}
 
 	groups = mergeSiteGroups(groups, tokens)
+	groupResultMap := make(map[string]siteGroupSyncResult, len(groups))
+	for _, group := range groups {
+		groupResultMap[model.NormalizeSiteGroupKey(group.GroupKey)] = siteGroupSyncResult{
+			GroupKey:        model.NormalizeSiteGroupKey(group.GroupKey),
+			GroupName:       group.Name,
+			Multiplier:      group.Multiplier,
+			MultiplierKnown: group.MultiplierKnown,
+		}
+	}
 	groupTokens := pickModelTokensByGroup(tokens)
 	sessionModelsLoaded := false
 	var cachedSessionModels []string
@@ -226,7 +235,7 @@ func syncManagementPlatform(ctx context.Context, siteRecord *model.Site, account
 			if siteRecord.Platform == model.SitePlatformNewAPI {
 				return fetchManagementModels(ctx, siteRecord, account, accessToken, token, sessionFallbackFetcher)
 			}
-			models, err := fetchModelsForSiteToken(ctx, siteRecord, account, token)
+			models, err := dedupedFetchModelsForSiteToken(ctx, siteRecord, account, token)
 			message := "上游当前没有可用模型"
 			if len(models) > 0 {
 				message = fmt.Sprintf("同步到 %d 个模型", len(models))
@@ -236,6 +245,7 @@ func syncManagementPlatform(ctx context.Context, siteRecord *model.Site, account
 	)
 	siteModels = expandExplicitGroupModelsToGroups(siteModels, groups, tokens)
 	groupResults := finalizeSiteGroupSyncResults(account, groups, tokens, siteModels, tokenGroupResults)
+	mergeSiteGroupMultiplierMetadata(groupResults, groupResultMap)
 	status := buildSyncSnapshotStatus(groupResults)
 	balance, balanceUsed, todayIncome, balanceObserved := fetchSiteAccountBalance(ctx, siteRecord, account, accessToken, firstManagedPlatformUserID(account))
 	message := buildSyncSnapshotMessage(groupResults)
@@ -289,6 +299,15 @@ func syncSub2APIWithAccessToken(ctx context.Context, siteRecord *model.Site, acc
 		groups = nil
 	}
 	groups = mergeSiteGroups(groups, tokens)
+	groupResultMap := make(map[string]siteGroupSyncResult, len(groups))
+	for _, group := range groups {
+		groupResultMap[model.NormalizeSiteGroupKey(group.GroupKey)] = siteGroupSyncResult{
+			GroupKey:        model.NormalizeSiteGroupKey(group.GroupKey),
+			GroupName:       group.Name,
+			Multiplier:      group.Multiplier,
+			MultiplierKnown: group.MultiplierKnown,
+		}
+	}
 	siteModels, tokenGroupResults := syncSiteModelsByGroup(
 		ctx,
 		siteRecord,
@@ -298,7 +317,7 @@ func syncSub2APIWithAccessToken(ctx context.Context, siteRecord *model.Site, acc
 		0,
 		siteModelSourceSync,
 		func(token model.SiteToken, allowGlobalFallback bool) (siteModelFetchResult, error) {
-			models, err := fetchModelsForSiteToken(ctx, siteRecord, account, token)
+			models, err := dedupedFetchModelsForSiteToken(ctx, siteRecord, account, token)
 			message := "上游当前没有可用模型"
 			if len(models) > 0 {
 				message = fmt.Sprintf("同步到 %d 个模型", len(models))
@@ -308,6 +327,7 @@ func syncSub2APIWithAccessToken(ctx context.Context, siteRecord *model.Site, acc
 	)
 	siteModels = expandExplicitGroupModelsToGroups(siteModels, groups, tokens)
 	groupResults := finalizeSiteGroupSyncResults(account, groups, tokens, siteModels, tokenGroupResults)
+	mergeSiteGroupMultiplierMetadata(groupResults, groupResultMap)
 	status := buildSyncSnapshotStatus(groupResults)
 	balance, balanceUsed, todayIncome, balanceObserved := fetchSiteAccountBalance(ctx, siteRecord, account, accessToken, 0)
 	snapshot := &syncSnapshot{accessToken: accessToken, groups: groups, tokens: tokens, models: siteModels, groupResults: groupResults, status: status, balance: balance, balanceUsed: balanceUsed, todayIncome: todayIncome, balanceObserved: balanceObserved, message: buildSyncSnapshotMessage(groupResults)}
@@ -326,7 +346,7 @@ func syncWithDirectToken(ctx context.Context, siteRecord *model.Site, account *m
 	if token == "" {
 		return nil, newDirectTokenRequiredError()
 	}
-	models, err := fetchModelsForSiteToken(ctx, siteRecord, account, model.SiteToken{Token: token, GroupKey: model.SiteDefaultGroupKey, GroupName: model.SiteDefaultGroupName, Enabled: true})
+	models, err := dedupedFetchModelsForSiteToken(ctx, siteRecord, account, model.SiteToken{Token: token, GroupKey: model.SiteDefaultGroupKey, GroupName: model.SiteDefaultGroupName, Enabled: true})
 	groupToken := model.SiteToken{Name: "default", Token: token, GroupKey: model.SiteDefaultGroupKey, GroupName: model.SiteDefaultGroupName, Enabled: true, Source: source, IsDefault: true}
 	siteModels := buildSiteModels(models, model.SiteDefaultGroupKey, source)
 	siteModels = applyDetectedRoutesToSiteModels(

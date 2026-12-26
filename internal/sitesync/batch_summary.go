@@ -62,18 +62,19 @@ type SiteBatchOptions struct {
 }
 
 type SiteBatchSummary struct {
-	Phase        SiteBatchPhase
-	Trigger      SiteBatchTrigger
-	Total        int
-	Attempted    int
-	Success      int
-	Partial      int
-	Failed       int
-	Skipped      int
-	Warnings     int
-	Canceled     bool
-	CancelReason SiteBatchReason
-	Duration     time.Duration
+	Phase              SiteBatchPhase
+	Trigger            SiteBatchTrigger
+	Total              int
+	Attempted          int
+	Success            int
+	Partial            int
+	Failed             int
+	Skipped            int
+	Warnings           int
+	Canceled           bool
+	CancelReason       SiteBatchReason
+	QuarantinedSkipped int
+	Duration           time.Duration
 
 	failureGroups map[siteBatchGroupKey]*SiteBatchOutcomeGroup
 	warningGroups map[siteBatchGroupKey]*SiteBatchOutcomeGroup
