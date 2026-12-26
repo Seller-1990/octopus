@@ -112,6 +112,7 @@ import {
   type HealthTone,
 } from "./format-utils";
 import { AccountCheckinHistory } from "./AccountCheckinHistory";
+import { SiteOpsDialog } from "./ops/SiteOpsDialog";
 import { useSiteUIStore } from "./ui-store";
 import {
   isSiteJumpTarget,
@@ -490,6 +491,7 @@ export function Site() {
   const [siteDialogOpen, setSiteDialogOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [archivedDialogOpen, setArchivedDialogOpen] = useState(false);
+  const [siteOpsOpen, setSiteOpsOpen] = useState(false);
   const {
     data: archivedSites,
     isLoading: archivedLoading,
@@ -1362,6 +1364,7 @@ export function Site() {
       },
       openImportDialog: () => setImportDialogOpen(true),
       openArchivedDialog: () => setArchivedDialogOpen(true),
+      openSiteOps: () => setSiteOpsOpen(true),
       syncAll: () => {
         syncAllSites.mutate(undefined, {
           onSuccess: () => toast.success("已触发后台全量同步，页面会自动刷新"),
@@ -1379,7 +1382,7 @@ export function Site() {
     return () => {
       resetSiteHandlers();
     };
-  }, [setSiteHandlers, resetSiteHandlers, syncAllSites, checkinAllSites, locale, t]);
+  }, [setSiteHandlers, resetSiteHandlers, syncAllSites, checkinAllSites, locale, t, setSiteOpsOpen]);
 
   useEffect(() => {
     const updateDayKey = () => {
@@ -2313,6 +2316,8 @@ export function Site() {
         onCreated={(createdSite) => openCreateAccountDialog(createdSite)}
         allTags={allTagNames}
       />
+
+      <SiteOpsDialog open={siteOpsOpen} onOpenChange={setSiteOpsOpen} />
 
       <BatchEditDialog
         open={batchEditOpen}

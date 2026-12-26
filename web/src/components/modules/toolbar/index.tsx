@@ -115,6 +115,7 @@ export function Toolbar() {
     const requestOpenCreateSite = useSiteUIStore((s) => s.requestOpenCreateDialog);
     const requestOpenImportDialog = useSiteUIStore((s) => s.requestOpenImportDialog);
     const requestOpenArchivedDialog = useSiteUIStore((s) => s.requestOpenArchivedDialog);
+    const requestOpenSiteOps = useSiteUIStore((s) => s.requestOpenSiteOps);
     const requestSyncAll = useSiteUIStore((s) => s.requestSyncAll);
     const requestCheckinAll = useSiteUIStore((s) => s.requestCheckinAll);
 
@@ -492,6 +493,13 @@ export function Toolbar() {
                                     <div className="grid gap-2">
                                         <p className="text-xs font-medium text-muted-foreground">全局操作</p>
                                         <div className="grid gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={requestOpenSiteOps}
+                                                className="h-8 rounded-lg border px-2 text-xs font-medium text-left transition-colors border-primary/40 bg-primary/10 text-foreground hover:bg-primary/15"
+                                            >
+                                                同步与异常收件箱
+                                            </button>
                                             <button
                                                 type="button"
                                                 onClick={requestOpenImportDialog}

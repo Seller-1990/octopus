@@ -1348,6 +1348,7 @@ export function LogCard({ log, siteTargets }: { log: RelayLog; siteTargets: LogS
                         <AlertDialogFooter>
                             <AlertDialogCancel disabled={disableMutation.isPending}>取消</AlertDialogCancel>
                             <AlertDialogAction
+                                kind="delete"
                                 onClick={confirmDisableModel}
                                 disabled={disableMutation.isPending}
                                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"

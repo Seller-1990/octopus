@@ -395,6 +395,7 @@ export function ChannelsTable({ items, highlightedId, focusId = null, registerRo
                     <AlertDialogFooter>
                         <AlertDialogCancel className="rounded-xl">{t('batchDeleteCancel')}</AlertDialogCancel>
                         <AlertDialogAction
+                            kind="delete"
                             className="rounded-xl bg-destructive text-white hover:bg-destructive/90"
                             disabled={isBatchBusy}
                             onClick={(event) => {

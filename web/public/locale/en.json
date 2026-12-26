@@ -586,7 +586,9 @@
       "restoring": "Restoring...",
       "restoreSuccess": "Restore successful",
       "restoreFailed": "Restore failed",
-      "restoreConfirm": "Restore from this backup? Existing data will be incrementally overwritten.",
+      "restoreConfirm": "Restore from this backup? Matching records will be updated and data created after the backup will be kept.",
+      "restoreMergeNotice": "This is a merge restore: records with matching keys are updated, and data created after the backup is kept.",
+      "restoreMergeAction": "Confirm merge restore from this backup",
       "restoreResult": "Restore result",
       "restoreNoChanges": "No rows changed.",
       "reload": "Reload application",
@@ -2434,5 +2436,102 @@
     "browserDenied": "Notification permission was denied — allow it in the browser address-bar settings",
     "clear": "Clear all",
     "cleared": "Notification history cleared"
+  },
+  "siteOps": {
+    "title": "同步与异常收件箱",
+    "description": "先模拟预览变更，再确认写入；异常按类别分诊后仅重试受影响账号。",
+    "close": "关闭",
+    "refresh": "刷新",
+    "tabs": {
+      "preview": "同步预览与执行",
+      "triage": "异常收件箱"
+    },
+    "preview": {
+      "dryRunBadge": "模拟预览 · 未写入数据库",
+      "defaultScope": "默认范围：未隔离的启用账号",
+      "scopeLabel": "范围说明",
+      "loading": "正在计算模拟预览...",
+      "loadError": "预览获取失败",
+      "retryLoad": "重新预览",
+      "empty": "当前范围内没有可同步的账号",
+      "noChanges": "本次预览没有模型或倍率变更",
+      "added": "+ 新增模型",
+      "removed": "− 下线模型",
+      "changed": "~ 倍率变更",
+      "addedGroups": "新增分组",
+      "oldMultiplier": "原倍率",
+      "newMultiplier": "新倍率",
+      "errorCategory": "错误类别",
+      "accountError": "该账号预览失败，其余账号不受影响",
+      "expand": "展开变更明细",
+      "collapse": "收起变更明细",
+      "writeTitle": "写入语义",
+      "mode": {
+        "mergeTitle": "合并恢复（保留手动倍率覆盖与手动模型）",
+        "mergeDescription": "以远端分组与模型为基线补齐缺失项，保留本地手动倍率覆盖与手动添加的模型。",
+        "alignTitle": "对齐远端模型（仅作用于本次选中账号，不动其他账号）",
+        "alignDescription": "以远端模型与分组倍率对齐本次选中的账号，会覆盖这些账号上的手动倍率覆盖与手动模型；其他账号不受影响。",
+        "alignScopeWarning": "影响范围仅限本次预览选中的账号"
+      },
+      "confirmMerge": "确认合并同步 {{count}} 个账号",
+      "confirmAlign": "确认对齐远端模型 {{count}} 个账号",
+      "disabledEmpty": "没有可写入账号，无需同步",
+      "started": "已提交后台同步，正在按批次状态轮询",
+      "alreadyRunning": "已有同步正在运行，请稍候查看执行时间线",
+      "submitFailed": "提交同步失败"
+    },
+    "timeline": {
+      "title": "执行时间线",
+      "pollingNote": "按批次状态轮询",
+      "running": "同步运行中",
+      "finished": "本轮同步已完成",
+      "announcement": "本轮同步完成：成功 {{success}} / 部分成功 {{partial}} / 失败 {{failed}}",
+      "stages": {
+        "groups": "拉取分组",
+        "models": "拉取模型",
+        "quote": "报价与分组更新",
+        "projection": "刷新投影与摘要"
+      },
+      "total": "批次总数",
+      "attempted": "已尝试",
+      "success": "成功",
+      "partial": "部分成功",
+      "failed": "失败",
+      "skipped": "跳过",
+      "noBatch": "暂无本轮批次统计",
+      "retrySubset": "仅重试未成功子集",
+      "retryRefreshInbox": "请先刷新异常收件箱以获取最新失败账号",
+      "backToPreview": "返回预览"
+    },
+    "triage": {
+      "totalAffected": "总受影响账号",
+      "quarantined": "已隔离 401 账号",
+      "quarantineNote": "401 账号已自动隔离，每 6 小时验证一次，未计入常规同步分母。",
+      "omittedGroups": "另有 {{count}} 个分组未展开",
+      "empty": "当前没有待处理的同步异常",
+      "loading": "正在加载异常收件箱...",
+      "loadError": "异常收件箱加载失败",
+      "category": {
+        "unauthorized": "凭据失效 (401)",
+        "risk_control": "风控拦截 (403 / CF)",
+        "rate_limited": "限流 (429)",
+        "network_timeout": "网络 / 超时",
+        "upstream_error": "上游错误"
+      },
+      "action": {
+        "reauth_or_retry": "建议重新授权凭据后再重试",
+        "switch_proxy_or_cooldown": "建议切换代理或等待冷却后重试",
+        "respect_retry_after": "建议遵守重试等待时间后再试",
+        "retry_subset": "建议仅对失败子集发起重试",
+        "inspect_and_retry": "建议检查上游错误详情后重试"
+      },
+      "syncGroup": "仅同步这组 {{count}} 个账号",
+      "retryGroup": "直接重试这组",
+      "selectAll": "全选本组",
+      "previewSelected": "预览所选账号",
+      "noSelection": "请先勾选至少一个账号",
+      "errorDetail": "错误详情",
+      "retryAfter": "下次重试"
+    }
   }
 }
