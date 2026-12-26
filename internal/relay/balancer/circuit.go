@@ -117,8 +117,8 @@ func parseCircuitKey(key string, status *CircuitStatus) {
 		return
 	}
 	var cid, kid int
-	fmt.Sscanf(parts[0], "%d", &cid)
-	fmt.Sscanf(parts[1], "%d", &kid)
+	_, _ = fmt.Sscanf(parts[0], "%d", &cid)
+	_, _ = fmt.Sscanf(parts[1], "%d", &kid)
 	status.ChannelID = cid
 	status.ChannelKeyID = kid
 	status.ModelName = parts[2]

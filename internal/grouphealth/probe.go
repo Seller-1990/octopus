@@ -83,7 +83,7 @@ func (p *Prober) RunCandidate(ctx context.Context, channel model.Channel, usedKe
 		result.DurationMS = time.Since(startedAt).Milliseconds()
 		return result
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 
 	result.HTTPStatus = response.StatusCode
 	result.Header = response.Header.Clone()

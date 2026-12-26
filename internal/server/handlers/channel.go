@@ -120,7 +120,7 @@ func runChannelPostProcess(channel *model.Channel) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	modelArray := xstrings.SplitTrimCompactUnique(",", channel.Model, channel.CustomModel)
-	helper.LLMPriceAddToDB(modelArray, ctx)
+	_ = helper.LLMPriceAddToDB(modelArray, ctx)
 	helper.ChannelBaseUrlDelayUpdate(channel, ctx)
 	helper.ChannelAutoGroup(channel, ctx)
 }

@@ -45,7 +45,7 @@ func Start() error {
 
 	// 路由注册失败必须阻断启动：带残缺路由表的 engine 一旦对外服务即违反启动成功契约。
 	if err := router.RegisterAll(r); err != nil {
-		listener.Close()
+		_ = listener.Close()
 		return fmt.Errorf("register routes: %w", err)
 	}
 

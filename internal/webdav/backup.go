@@ -159,7 +159,7 @@ func RestoreFromBackup(ctx context.Context, filename string) (*model.DBImportRes
 	if err != nil {
 		return nil, fmt.Errorf("failed to download backup: %w", err)
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 
 	temp, err := os.CreateTemp("", "octopus-webdav-restore-*")
 	if err != nil {

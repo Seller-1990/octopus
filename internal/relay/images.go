@@ -256,7 +256,7 @@ func ImagesHandler(endpoint string, c *gin.Context) {
 			span.SetUsage(metrics.AttemptUsageSnapshot())
 			metrics.ResponseContent = buildImagesResponseContentForLog(stream, upstreamCT, usage)
 
-			op.ChannelKeyRecordUse(usedKey, metrics.Stats.InputCost+metrics.Stats.OutputCost)
+			_ = op.ChannelKeyRecordUse(usedKey, metrics.Stats.InputCost+metrics.Stats.OutputCost)
 
 			if stream {
 				metrics.TransportTermination = model.TransportTerminationUpstreamEOF
@@ -308,7 +308,7 @@ func ImagesHandler(endpoint string, c *gin.Context) {
 			)
 			usedKey.StatusCode = statusCode
 			usedKey.LastUseTimeStamp = time.Now().Unix()
-			op.ChannelKeyRecordUse(usedKey, metrics.Stats.InputCost+metrics.Stats.OutputCost)
+			_ = op.ChannelKeyRecordUse(usedKey, metrics.Stats.InputCost+metrics.Stats.OutputCost)
 			metrics.TransportTermination = model.TransportTerminationClientCanceled
 			metrics.CompletionEvidence = model.CompletionEvidenceNone
 			span.EndDetailed(
@@ -334,7 +334,7 @@ func ImagesHandler(endpoint string, c *gin.Context) {
 			metrics.SetUsageFromImages(item.ModelName, *usage)
 			span.SetUsage(metrics.AttemptUsageSnapshot())
 		}
-		op.ChannelKeyRecordUse(usedKey, 0)
+		_ = op.ChannelKeyRecordUse(usedKey, 0)
 		metrics.TransportTermination = model.TransportTerminationUpstreamError
 		metrics.CompletionEvidence = model.CompletionEvidenceNone
 		span.EndDetailed(
@@ -542,7 +542,7 @@ func (m *imagesRelayMetrics) SaveOutcomeWithChannelStats(
 	channelID, channelName := finalChannel(attempts)
 	op.StatsTotalUpdate(globalStats)
 	op.StatsHourlyUpdate(globalStats)
-	op.StatsDailyUpdate(context.Background(), globalStats)
+	_ = op.StatsDailyUpdate(context.Background(), globalStats)
 	op.StatsAPIKeyUpdate(m.APIKeyID, globalStats)
 	if outcome == model.RequestOutcomeSuccess {
 		// 与主链路 metrics.go 保持一致：客户端收完响应即断连时裸 ctx 已取消，
@@ -576,11 +576,10 @@ func (m *imagesRelayMetrics) SaveOutcomeWithChannelStats(
 			"total_cost", m.Stats.InputCost + m.Stats.OutputCost,
 			"attempts", len(attempts),
 		}
-		if outcome == model.RequestOutcomeSuccess {
+		switch outcome {
+		case model.RequestOutcomeSuccess, model.RequestOutcomeClientCanceled:
 			log.Infow("relay.images.complete", fields...)
-		} else if outcome == model.RequestOutcomeClientCanceled {
-			log.Infow("relay.images.complete", fields...)
-		} else {
+		default:
 			log.Warnw("relay.images.complete", fields...)
 		}
 	}
@@ -726,7 +725,7 @@ func parseJSONModelAndStream(bc *bodycache.BodyCache) (payload map[string]any, m
 	if err != nil {
 		return nil, "", false, err
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 
 	body, err := io.ReadAll(r)
 	if err != nil {
@@ -770,7 +769,7 @@ func parseMultipartModelAndStream(bc *bodycache.BodyCache, boundary string) (mod
 	if err != nil {
 		return "", false, err
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 
 	mr := multipart.NewReader(r, boundary)
 
@@ -853,7 +852,7 @@ func imagesAttempt(
 				_ = pw.CloseWithError(err)
 				return
 			}
-			defer src.Close()
+			defer func() { _ = src.Close() }()
 
 			if err := copyMultipartReplaceModel(src, boundary, mw, actualModel); err != nil {
 				_ = pw.CloseWithError(err)
@@ -889,7 +888,7 @@ func imagesAttempt(
 		return 0, false, nil, "", fmt.Errorf("failed to create request: %w", err)
 	}
 	if req.Body != nil {
-		defer req.Body.Close()
+		defer func() { _ = req.Body.Close() }()
 	}
 
 	// Header 透传：复制下游 header，过滤 hop-by-hop 与鉴权相关
@@ -919,7 +918,7 @@ func imagesAttempt(
 	if err != nil {
 		return 0, false, nil, "", fmt.Errorf("failed to send request: %w", err)
 	}
-	defer respUp.Body.Close()
+	defer func() { _ = respUp.Body.Close() }()
 
 	upstreamCT = respUp.Header.Get("Content-Type")
 

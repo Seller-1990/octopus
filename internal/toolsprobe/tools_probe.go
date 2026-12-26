@@ -347,7 +347,7 @@ func doProbeRequest(ctx context.Context, channel *model.Channel, usedKey *model.
 	if err != nil {
 		return nil, 0, nil, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 8*1024))
 	return response, response.StatusCode, body, nil
 }

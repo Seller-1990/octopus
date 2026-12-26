@@ -33,7 +33,7 @@ func withDBExportSnapshot(ctx context.Context, work func(*gorm.DB) error) error 
 		return fmt.Errorf("database is not initialized")
 	}
 	conn = conn.WithContext(ctx)
-	switch conn.Dialector.Name() {
+	switch conn.Name() {
 	case "mysql", "postgres":
 		return conn.Transaction(work, &sql.TxOptions{
 			Isolation: sql.LevelRepeatableRead,
@@ -42,7 +42,7 @@ func withDBExportSnapshot(ctx context.Context, work func(*gorm.DB) error) error 
 	case "sqlite":
 		return conn.Transaction(work)
 	default:
-		return fmt.Errorf("unsupported export database dialect %q", conn.Dialector.Name())
+		return fmt.Errorf("unsupported export database dialect %q", conn.Name())
 	}
 }
 

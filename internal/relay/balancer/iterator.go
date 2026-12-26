@@ -264,10 +264,11 @@ func (s *AttemptSpan) SetKeyRemark(remark string) {
 func (s *AttemptSpan) End(status model.AttemptStatus, statusCode int, msg string) {
 	outcome := model.RequestOutcomeFailed
 	attribution := model.AttemptAttributionUpstream
-	if status == model.AttemptSuccess {
+	switch status {
+	case model.AttemptSuccess:
 		outcome = model.RequestOutcomeSuccess
 		attribution = model.AttemptAttributionNone
-	} else if status == model.AttemptCanceled {
+	case model.AttemptCanceled:
 		outcome = model.RequestOutcomeClientCanceled
 		attribution = model.AttemptAttributionClient
 	}

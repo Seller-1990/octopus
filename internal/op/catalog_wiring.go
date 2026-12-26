@@ -103,8 +103,8 @@ func catalogEnsureWiring(tx *gorm.DB, wiring catalogWiring) (catalogWiringResult
 		candidate.ChannelID,
 		candidate.UpstreamModelName,
 	).First(&existing).Error
-	switch {
-	case err == nil:
+	switch err {
+	case nil:
 		updates := map[string]any{
 			"site_id":           candidate.SiteID,
 			"site_account_id":   candidate.SiteAccountID,
@@ -123,7 +123,7 @@ func catalogEnsureWiring(tx *gorm.DB, wiring catalogWiring) (catalogWiringResult
 		}
 		result.candidateUpdated = true
 		result.candidateID = existing.ID
-	case err == gorm.ErrRecordNotFound:
+	case gorm.ErrRecordNotFound:
 		if err := tx.Create(&candidate).Error; err != nil {
 			return result, err
 		}

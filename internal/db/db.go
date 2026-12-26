@@ -155,7 +155,7 @@ func InitDB(dbType, dsn string, debug bool) error {
 	}
 	// Postgres: schema changes during migrations can invalidate cached prepared plans
 	// (e.g. "cached plan must not change result type"). Clear them.
-	if db.Dialector != nil && db.Dialector.Name() == "postgres" {
+	if db.Dialector != nil && db.Name() == "postgres" {
 		db.Exec("DEALLOCATE ALL")
 		db.Exec("DISCARD ALL")
 	}

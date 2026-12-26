@@ -104,9 +104,10 @@ func circuitStatus(c *gin.Context) {
 	items := balancer.Snapshot()
 	out := circuitStatusResponse{Items: enrichCircuitItems(c.Request.Context(), items)}
 	for _, it := range items {
-		if it.State == balancer.StateOpen {
+		switch it.State {
+		case balancer.StateOpen:
 			out.Open++
-		} else if it.State == balancer.StateHalfOpen {
+		case balancer.StateHalfOpen:
 			out.HalfOpen++
 		}
 	}

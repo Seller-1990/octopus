@@ -286,7 +286,7 @@ func (a SiteAccount) MarshalJSON() ([]byte, error) {
 		HasStoredSessionCookie: a.SessionCookieEncrypted != "",
 		HasStoredCFCookie:      a.CFCookieEncrypted != "",
 	}
-	aux.alias.CFCookie = ""
+	aux.CFCookie = ""
 	return json.Marshal(aux)
 }
 

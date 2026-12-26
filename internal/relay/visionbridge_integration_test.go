@@ -87,7 +87,7 @@ func vbChatUpstream(t *testing.T, modelName string) (*httptest.Server, *atomic.I
 		body := string(data)
 		lastBody.Store(&body)
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"id":"resp_vb","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":"answered"}}]}`, modelName)
+		_, _ = fmt.Fprintf(w, `{"id":"resp_vb","object":"chat.completion","created":1,"model":%q,"choices":[{"index":0,"message":{"role":"assistant","content":"answered"}}]}`, modelName)
 	}))
 	t.Cleanup(server.Close)
 	return server, &hits, &lastBody
@@ -160,7 +160,7 @@ func TestHandlerVisionBridgeReplacesImageForTextOnlyChannel(t *testing.T) {
 
 	description := strings.Repeat("红色圆形与蓝色三角组成的测试图。", 4)
 	env := setupVisionBridgeEnv(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, chatCompletionJSON(description))
+		_, _ = fmt.Fprint(w, chatCompletionJSON(description))
 	}, true)
 
 	upstream, upstreamHits, upstreamBody := vbChatUpstream(t, "vb-text-model")

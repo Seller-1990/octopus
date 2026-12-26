@@ -1179,7 +1179,7 @@ func TestHandlerStopsFailoverWhenContinuationTransportIsUnavailable(t *testing.T
 		if err != nil {
 			return
 		}
-		conn.Close(websocket.StatusNormalClosure, "")
+		_ = conn.Close(websocket.StatusNormalClosure, "")
 	}))
 	defer wsServer.Close()
 
@@ -1192,7 +1192,7 @@ func TestHandlerStopsFailoverWhenContinuationTransportIsUnavailable(t *testing.T
 	if pc == nil {
 		t.Fatalf("expected initial ws dial to succeed")
 	}
-	pc.conn.Close(websocket.StatusNormalClosure, "")
+	_ = pc.conn.Close(websocket.StatusNormalClosure, "")
 	wsUpstreamPool.Put(pc)
 
 	Handler(inbound.InboundTypeOpenAIResponse, c)
@@ -1224,7 +1224,7 @@ func TestForwardViaWSRedialsFreshRequestAfterStalePooledConnection(t *testing.T)
 			return
 		}
 		accepted.Add(1)
-		defer conn.Close(websocket.StatusNormalClosure, "")
+		defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
 
 		_, _, err = conn.Read(r.Context())
 		if err != nil {
@@ -1253,7 +1253,7 @@ func TestForwardViaWSRedialsFreshRequestAfterStalePooledConnection(t *testing.T)
 	if stale == nil {
 		t.Fatalf("expected initial ws dial to succeed")
 	}
-	stale.conn.Close(websocket.StatusNormalClosure, "")
+	_ = stale.conn.Close(websocket.StatusNormalClosure, "")
 	wsUpstreamPool.Put(stale)
 
 	writer := httptest.NewRecorder()
@@ -1302,7 +1302,7 @@ func TestForwardViaWSReconnectsContinuationAfterReadFailureBeforeFirstEvent(t *t
 			return
 		}
 		accepted.Add(1)
-		defer conn.Close(websocket.StatusNormalClosure, "")
+		defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
 
 		_, _, err = conn.Read(r.Context())
 		if err != nil {
@@ -1310,7 +1310,7 @@ func TestForwardViaWSReconnectsContinuationAfterReadFailureBeforeFirstEvent(t *t
 		}
 
 		if accepted.Load() == 1 {
-			conn.Close(websocket.StatusNormalClosure, "")
+			_ = conn.Close(websocket.StatusNormalClosure, "")
 			return
 		}
 
@@ -1485,7 +1485,7 @@ func TestForwardViaWSPreservesClientUserAgentHeaders(t *testing.T) {
 		if err != nil {
 			return
 		}
-		defer conn.Close(websocket.StatusNormalClosure, "")
+		defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
 
 		_, _, err = conn.Read(r.Context())
 		if err != nil {

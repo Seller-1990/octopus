@@ -18,6 +18,6 @@ func GetUrlDelay(httpClient *http.Client, url string, ctx context.Context) (int,
 	if err != nil {
 		return 0, err
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	return int(time.Since(start).Milliseconds()), nil
 }

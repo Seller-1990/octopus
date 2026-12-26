@@ -132,7 +132,7 @@ func ChannelBaseUrlDelayUpdate(channel *model.Channel, ctx context.Context) {
 		})
 	}
 	if len(newBaseUrls) > 0 {
-		op.ChannelBaseUrlUpdate(channel.ID, newBaseUrls)
+		_ = op.ChannelBaseUrlUpdate(channel.ID, newBaseUrls)
 	}
 }
 

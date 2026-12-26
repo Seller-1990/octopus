@@ -452,7 +452,7 @@ func ProxyConfigurationTest(req model.ProxyTestRequest, ctx context.Context) (mo
 	if err != nil {
 		return model.ProxyTestResult{Success: false, DurationMS: durationMS, Message: err.Error()}, nil
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	return model.ProxyTestResult{Success: true, StatusCode: resp.StatusCode, DurationMS: durationMS, Message: "proxy is reachable"}, nil
 }

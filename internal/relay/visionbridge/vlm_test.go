@@ -50,7 +50,7 @@ func TestVLMAnalyzeSuccess(t *testing.T) {
 		if len(payload.Messages) != 1 || len(payload.Messages[0].Content) != 2 {
 			t.Errorf("expected 1 message with prompt+1 image, got %+v", payload.Messages)
 		}
-		fmt.Fprint(w, chatResponse(longDesc))
+		_, _ = fmt.Fprint(w, chatResponse(longDesc))
 	})
 	cfg.VisionAPIKey = "sk-test-vlm"
 	refs := []ImageRef{{URL: validDataURI(32)}}
@@ -76,7 +76,7 @@ func TestVLMAnalyzeNoAuthHeaderWhenKeyEmpty(t *testing.T) {
 	var gotAuth atomic.Value
 	_, cfg := vlmTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		gotAuth.Store(r.Header.Get("Authorization"))
-		fmt.Fprint(w, chatResponse(strings.Repeat("local ollama description ", 3)))
+		_, _ = fmt.Fprint(w, chatResponse(strings.Repeat("local ollama description ", 3)))
 	})
 	if _, err := analyzeChain(t.Context(), cfg, []ImageRef{{URL: validDataURI(32)}}, "p"); err != nil {
 		t.Fatalf("analyzeChain: %v", err)
@@ -89,7 +89,7 @@ func TestVLMAnalyzeNoAuthHeaderWhenKeyEmpty(t *testing.T) {
 // Step 0a 实测的静默降质形态：HTTP 200 + choices 为空，必须判失败。
 func TestVLMAnalyzeEmptyChoicesRejected(t *testing.T) {
 	_, cfg := vlmTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"choices":[],"id":"","model":""}`)
+		_, _ = fmt.Fprint(w, `{"choices":[],"id":"","model":""}`)
 	})
 	_, err := analyzeChain(t.Context(), cfg, []ImageRef{{URL: validDataURI(32)}}, "p")
 	if err == nil || !strings.Contains(err.Error(), "no choices") {
@@ -100,7 +100,7 @@ func TestVLMAnalyzeEmptyChoicesRejected(t *testing.T) {
 // Step 0a 修正 1：空/超短描述会诱发下游自信幻觉，必须判失败。
 func TestVLMAnalyzeShortOutputRejected(t *testing.T) {
 	_, cfg := vlmTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, chatResponse("太短"))
+		_, _ = fmt.Fprint(w, chatResponse("太短"))
 	})
 	_, err := analyzeChain(t.Context(), cfg, []ImageRef{{URL: validDataURI(32)}}, "p")
 	if err == nil || !strings.Contains(err.Error(), "too short") {
@@ -119,10 +119,10 @@ func TestVLMAnalyzeFallbackChain(t *testing.T) {
 		calls.Add(1)
 		if payload.Model == "vlm-a" {
 			w.WriteHeader(http.StatusTooManyRequests)
-			fmt.Fprint(w, `{"error":"rate limited"}`)
+			_, _ = fmt.Fprint(w, `{"error":"rate limited"}`)
 			return
 		}
-		fmt.Fprint(w, chatResponse(longDesc))
+		_, _ = fmt.Fprint(w, chatResponse(longDesc))
 	})
 	cfg.VisionFallbackModels = []string{"vlm-b"}
 	text, err := analyzeChain(t.Context(), cfg, []ImageRef{{URL: validDataURI(32)}}, "p")
@@ -150,7 +150,7 @@ func TestVLMAnalyzeAllModelsFailed(t *testing.T) {
 
 func TestVLMAnalyzeTruncatesLongOutput(t *testing.T) {
 	_, cfg := vlmTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, chatResponse(strings.Repeat("长", 500)))
+		_, _ = fmt.Fprint(w, chatResponse(strings.Repeat("长", 500)))
 	})
 	cfg.MaxResultChars = 100
 	text, err := analyzeChain(t.Context(), cfg, []ImageRef{{URL: validDataURI(32)}}, "p")
@@ -171,10 +171,10 @@ func TestProbeReportsPerModelResults(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&payload)
 		if payload.Model == "vlm-bad" {
 			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `{"message":"channel failed"}`)
+			_, _ = fmt.Fprint(w, `{"message":"channel failed"}`)
 			return
 		}
-		fmt.Fprint(w, chatResponse(desc))
+		_, _ = fmt.Fprint(w, chatResponse(desc))
 	})
 	cfg.VisionFallbackModels = []string{"vlm-bad"}
 	results := Probe(t.Context(), cfg)
@@ -193,7 +193,7 @@ func TestProbeReportsPerModelResults(t *testing.T) {
 func TestVLMAnalyzeContentArrayCompat(t *testing.T) {
 	desc := strings.Repeat("数组形态的视觉描述。", 6)
 	_, cfg := vlmTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"choices":[{"message":{"content":[{"type":"text","text":%q},{"type":"text","text":"补充"}]}}]}`, desc)
+		_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":[{"type":"text","text":%q},{"type":"text","text":"补充"}]}}]}`, desc)
 	})
 	text, err := analyzeChain(t.Context(), cfg, []ImageRef{{URL: validDataURI(32)}}, "prompt")
 	if err != nil {

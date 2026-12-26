@@ -194,7 +194,7 @@ func fetchClashGroupState(ctx context.Context, controller *model.ClashController
 	if err != nil {
 		return ClashGroupState{}, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(response.Body, 2<<20))
 	if err != nil {
 		return ClashGroupState{}, err
@@ -259,7 +259,7 @@ func switchClashNode(ctx context.Context, controller *model.ClashController, nod
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 		return fmt.Errorf("switch clash node failed: %d %s", response.StatusCode, strings.TrimSpace(string(body)))

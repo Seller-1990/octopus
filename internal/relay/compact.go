@@ -330,7 +330,7 @@ func HandleResponsesCompact(c *gin.Context) {
 
 		usedKey.StatusCode = statusCode
 		usedKey.LastUseTimeStamp = time.Now().Unix()
-		op.ChannelKeyRecordUse(usedKey, 0)
+		_ = op.ChannelKeyRecordUse(usedKey, 0)
 
 		if success {
 			op.StatsChannelUpdate(channel.ID, dbmodel.StatsMetrics{RequestSuccess: 1})
@@ -419,7 +419,7 @@ func forwardResponsesCompact(
 		span.End(dbmodel.AttemptFailed, 0, err.Error())
 		return 0, 0, fmt.Errorf("failed to send compact request: %w", err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 
 	body, readErr := io.ReadAll(response.Body)
 	if readErr != nil {

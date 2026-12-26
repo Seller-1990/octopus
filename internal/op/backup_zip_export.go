@@ -199,7 +199,7 @@ func writeZipExportArray[T any](
 // 写路径守卫（writeRecord）仍是最终强制执行点。
 func preflightBackupZipRecordLimit(ctx context.Context, conn *gorm.DB) error {
 	byteLen := func(column string) string {
-		switch conn.Dialector.Name() {
+		switch conn.Name() {
 		case "mysql":
 			// MySQL 的 LENGTH 返回字节数。
 			return fmt.Sprintf("LENGTH(%s)", column)

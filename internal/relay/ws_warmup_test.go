@@ -41,7 +41,7 @@ func TestBestEffortWarmupUpstreamWSPrimesPoolAndSticky(t *testing.T) {
 		accepted.Add(1)
 		acceptedOnce.Do(func() { close(acceptedCh) })
 		defer func() {
-			conn.CloseNow()
+			_ = conn.CloseNow()
 			close(closedCh)
 		}()
 		<-releaseCh

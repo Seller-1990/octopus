@@ -1857,14 +1857,14 @@ func removeBackupZipEntry(t *testing.T, payload []byte, name string) []byte {
 		}
 		target, err := writer.CreateHeader(&file.FileHeader)
 		if err != nil {
-			source.Close()
+			_ = source.Close()
 			t.Fatalf("create target entry %s: %v", file.Name, err)
 		}
 		if _, err := io.Copy(target, source); err != nil {
-			source.Close()
+			_ = source.Close()
 			t.Fatalf("copy ZIP entry %s: %v", file.Name, err)
 		}
-		source.Close()
+		_ = source.Close()
 	}
 	if !removed {
 		t.Fatalf("ZIP entry %s was not present", name)

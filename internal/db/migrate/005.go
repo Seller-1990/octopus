@@ -33,7 +33,7 @@ func migrateSiteModelsDropLegacyUniqueIndex(db *gorm.DB) error {
 		Name string `gorm:"column:name"`
 	}
 
-	switch db.Dialector.Name() {
+	switch db.Name() {
 	case "sqlite":
 		var indexes []sqliteIndexRow
 		if err := db.Raw("PRAGMA index_list('site_models')").Scan(&indexes).Error; err != nil {

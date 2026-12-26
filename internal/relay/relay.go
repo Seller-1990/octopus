@@ -649,7 +649,7 @@ func (ra *relayAttempt) attempt() attemptResult {
 		// Passthrough handlers collect response at stream end via PassthroughConfig.CollectMetrics
 		ra.collectResponse()
 		span.SetUsage(ra.metrics.AttemptUsageSnapshot())
-		op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
+		_ = op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
 
 		// F18：协议有终态帧但流以 EOF 结束且终态未出现 = 上游截断。客户端
 		// 已收到部分内容无法 failover，但必须记失败（attribution upstream）：
@@ -763,7 +763,7 @@ func (ra *relayAttempt) attempt() attemptResult {
 			ra.collectResponse()
 		}
 		span.SetUsage(ra.metrics.AttemptUsageSnapshot())
-		op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
+		_ = op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
 		outcome := requestOutcomeForTerminalEvent(terminalEvent)
 		span.EndDetailed(
 			dbmodel.AttemptSuccess,
@@ -797,7 +797,7 @@ func (ra *relayAttempt) attempt() attemptResult {
 			ra.collectResponse()
 		}
 		span.SetUsage(ra.metrics.AttemptUsageSnapshot())
-		op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
+		_ = op.ChannelKeyRecordUse(ra.usedKey, ra.addObservedAttemptCost())
 		span.EndDetailed(
 			dbmodel.AttemptCanceled,
 			statusCode,
@@ -1106,7 +1106,7 @@ func (ra *relayAttempt) forwardViaWS(ctx context.Context) (int, error) {
 		return reader.StatusCode(), err
 	}
 
-	reader.Close()
+	_ = reader.Close()
 	wsUpstreamPool.RecordWSSuccess(ra.channel.ID)
 	ra.recordSuccessfulWSAffinity(pc)
 	return 200, nil
@@ -1172,7 +1172,7 @@ func (ra *relayAttempt) retryViaFreshUpstreamWS(ctx context.Context, reqBody []b
 	}
 	log.Debugf("fresh upstream WS redial succeeded (channel=%s, key=%d, previous_response_id=%s)",
 		ra.channel.Name, ra.usedKey.ID, currentPreviousResponseID(ra.internalRequest))
-	reader.Close()
+	_ = reader.Close()
 	wsUpstreamPool.RecordWSSuccess(ra.channel.ID)
 	ra.recordSuccessfulWSAffinity(redialed)
 	return http.StatusOK, nil, true
@@ -1319,7 +1319,7 @@ func (ra *relayAttempt) forwardViaHTTPPassthrough(ctx context.Context, pt model.
 	if err != nil {
 		return 0, fmt.Errorf("failed to send request: %w", err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 
 	// Check status
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -1375,7 +1375,7 @@ func (ra *relayAttempt) handleResponsePassthrough(ctx context.Context, response 
 		Body:       io.NopCloser(bytes.NewReader(body)),
 	}
 	if internalResponse, err := ra.outAdapter.TransformResponse(ctx, sidecarResp); err == nil && internalResponse != nil {
-		ra.inAdapter.TransformResponse(ctx, internalResponse)
+		_, _ = ra.inAdapter.TransformResponse(ctx, internalResponse)
 		if cfg.CollectMetrics {
 			ra.collectResponse()
 		}
@@ -1414,7 +1414,7 @@ func (ra *relayAttempt) forwardViaHTTPStandard(ctx context.Context) (int, error)
 	if err != nil {
 		return 0, fmt.Errorf("failed to send request: %w", err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 
 	// 检查响应状态
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -1464,7 +1464,7 @@ func readOutboundRequestBody(req *http.Request) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer bodyReader.Close()
+		defer func() { _ = bodyReader.Close() }()
 		return io.ReadAll(bodyReader)
 	}
 	body, err := io.ReadAll(req.Body)

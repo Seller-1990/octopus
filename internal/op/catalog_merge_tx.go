@@ -185,13 +185,13 @@ func moveRouteCandidateTx(
 		candidate.ChannelID,
 		NormalizeModelIdentity(candidate.UpstreamModelName),
 	).First(&conflict).Error
-	switch {
-	case err == nil:
+	switch err {
+	case nil:
 		if err := moveRouteCandidateReferencesTx(tx, candidate.ID, conflict.ID); err != nil {
 			return err
 		}
 		return tx.Delete(&model.RouteCandidate{}, candidate.ID).Error
-	case err == gorm.ErrRecordNotFound:
+	case gorm.ErrRecordNotFound:
 		return tx.Model(&model.RouteCandidate{}).Where("id = ?", candidate.ID).
 			Update("canonical_model_id", targetCanonicalID).Error
 	default:
@@ -226,13 +226,13 @@ func moveGroupItemsTx(
 			item.ChannelID,
 			NormalizeModelIdentity(item.ModelName),
 		).First(&conflict).Error
-		switch {
-		case err == nil:
+		switch err {
+		case nil:
 			if err := tx.Delete(&model.GroupItem{}, item.ID).Error; err != nil {
 				return nil, err
 			}
 			appendGroupItemIfMissing(targetGroup, conflict)
-		case err == gorm.ErrRecordNotFound:
+		case gorm.ErrRecordNotFound:
 			if err := tx.Model(&model.GroupItem{}).Where("id = ?", item.ID).
 				Update("group_id", targetGroup.ID).Error; err != nil {
 				return nil, err

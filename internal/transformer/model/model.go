@@ -1657,7 +1657,7 @@ type ResponseError struct {
 func (e ResponseError) Error() string {
 	sb := strings.Builder{}
 	if e.StatusCode != 0 {
-		sb.WriteString(fmt.Sprintf("Request failed: %s, ", http.StatusText(e.StatusCode)))
+		fmt.Fprintf(&sb, "Request failed: %s, ", http.StatusText(e.StatusCode))
 	}
 
 	if e.Detail.Message != "" {
@@ -1757,8 +1757,6 @@ func (c *CacheControl) Validate() error {
 	}
 	return nil
 }
-
-type toolJSONMarshaller Tool
 
 // Function represents a function definition.
 type Function struct {

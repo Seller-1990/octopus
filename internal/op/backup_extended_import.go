@@ -1494,7 +1494,7 @@ func validateUsageAggregateSnapshotMatch(
 ) error {
 	dialect := ""
 	if tx != nil && tx.Dialector != nil {
-		dialect = tx.Dialector.Name()
+		dialect = tx.Name()
 	}
 	existingFingerprint, err := usageAggregateImportFingerprint(existing, dialect)
 	if err != nil {

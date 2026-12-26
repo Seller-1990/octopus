@@ -659,7 +659,7 @@ func convertToolChoice(tc *model.ToolChoice) *anthropicModel.ToolChoice {
 }
 
 func resolveMaxTokens(req *model.InternalLLMRequest) int64 {
-	var maxtoken int64 = 1
+	var maxtoken int64
 	switch {
 	case req.MaxTokens != nil:
 		maxtoken = *req.MaxTokens

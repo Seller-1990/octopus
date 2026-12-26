@@ -46,7 +46,7 @@ func HandleWSResponse(c *gin.Context) {
 		log.Warnf("websocket upgrade failed: %v", err)
 		return
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 
 	conn.SetReadLimit(wsClientReadLimit)
 
@@ -68,7 +68,7 @@ func HandleWSResponse(c *gin.Context) {
 		case <-ctx.Done():
 			writeWSError(ctx, conn, 400, "websocket_connection_limit_reached",
 				"Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.")
-			conn.Close(websocket.StatusNormalClosure, "connection limit reached")
+			_ = conn.Close(websocket.StatusNormalClosure, "connection limit reached")
 			return
 		default:
 		}

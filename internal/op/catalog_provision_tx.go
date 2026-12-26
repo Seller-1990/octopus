@@ -151,10 +151,10 @@ func findGroupByNameTx(tx *gorm.DB, name string) (*model.Group, bool, error) {
 		return nil, false, nil
 	}
 	var group model.Group
-	switch err := tx.Preload("Items").Where("LOWER(name) = ?", normalized).First(&group).Error; {
-	case err == nil:
+	switch err := tx.Preload("Items").Where("LOWER(name) = ?", normalized).First(&group).Error; err {
+	case nil:
 		return &group, true, nil
-	case err == gorm.ErrRecordNotFound:
+	case gorm.ErrRecordNotFound:
 		return nil, false, nil
 	default:
 		return nil, false, err

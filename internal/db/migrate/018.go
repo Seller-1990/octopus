@@ -29,7 +29,7 @@ func migrateRelayLogOutcome(db *gorm.DB) error {
 		return fmt.Errorf("relay_logs outcome column is missing after schema migration")
 	}
 
-	if db.Dialector.Name() == "sqlite" {
+	if db.Name() == "sqlite" {
 		for {
 			result := db.Exec(`
 UPDATE relay_logs

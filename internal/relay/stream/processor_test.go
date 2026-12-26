@@ -407,7 +407,7 @@ func TestRawSource(t *testing.T) {
 	reader := io.NopCloser(bytes.NewReader(data))
 
 	source := NewRawSource(reader, 10)
-	defer source.Close()
+	defer func() { _ = source.Close() }()
 
 	var chunks [][]byte
 	for {
@@ -440,7 +440,7 @@ data: event3
 `
 	reader := io.NopCloser(strings.NewReader(sseData))
 	source := NewSSESource(reader, 0)
-	defer source.Close()
+	defer func() { _ = source.Close() }()
 
 	expected := []string{"event1", "event2", "event3"}
 	var events []string
