@@ -75,6 +75,10 @@ type StreamConfig struct {
 	OnFirstToken func()                                            // Called when first payload written
 	OnFinish     func(ctx context.Context, rawStream []byte) error // Called on stream end
 
+	// Observe 可选：在原始 chunk 成功写给客户端后同步调用（旁路观察，返回值忽略）。
+	// 用于直通流按增量做指标统计，避免整流缓存后再回放。chunk 切片只在调用期间有效。
+	Observe func(ctx context.Context, chunk []byte)
+
 	// Passthrough-specific
 	BufferRawStream bool                // Enable raw stream buffering for metrics
 	TerminalEvents  map[string]struct{} // Protocol terminal events for early completion
@@ -337,6 +341,9 @@ func (p *StreamProcessor) processEvent(data []byte) error {
 
 	if !commentOnlyPassthrough {
 		p.payloadWritten = true
+	}
+	if p.config.Observe != nil {
+		p.config.Observe(p.config.Context, output)
 	}
 	p.config.Writer.Flush()
 	return nil
