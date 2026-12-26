@@ -1,6 +1,70 @@
 package modelvendor
 
-import "strings"
+import (
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	detectCacheTTL     = 10 * time.Minute
+	detectCacheMaxSize = 4096
+)
+
+type detectCacheEntry struct {
+	vendor    string
+	expiresAt time.Time
+}
+
+var (
+	detectCacheMu    sync.RWMutex
+	detectCache      = make(map[string]detectCacheEntry)
+	detectCacheOrder = make([]string, 0, detectCacheMaxSize)
+)
+
+// resetDetectCache 仅用于测试重置缓存。
+func resetDetectCache() {
+	detectCacheMu.Lock()
+	defer detectCacheMu.Unlock()
+	detectCache = make(map[string]detectCacheEntry)
+	detectCacheOrder = detectCacheOrder[:0]
+}
+
+func detectCacheGet(key string) (string, bool) {
+	now := time.Now()
+	detectCacheMu.RLock()
+	entry, ok := detectCache[key]
+	detectCacheMu.RUnlock()
+	if ok && now.Before(entry.expiresAt) {
+		return entry.vendor, true
+	}
+	return "", false
+}
+
+func detectCacheSet(key, vendor string) {
+	now := time.Now()
+	expiresAt := now.Add(detectCacheTTL)
+	detectCacheMu.Lock()
+	defer detectCacheMu.Unlock()
+	if _, exists := detectCache[key]; !exists {
+		detectCacheOrder = append(detectCacheOrder, key)
+	}
+	detectCache[key] = detectCacheEntry{vendor: vendor, expiresAt: expiresAt}
+	for len(detectCacheOrder) > 0 {
+		oldest := detectCacheOrder[0]
+		entry, ok := detectCache[oldest]
+		if ok && entry.expiresAt.After(now) {
+			break
+		}
+		detectCacheOrder = detectCacheOrder[1:]
+		delete(detectCache, oldest)
+	}
+	for len(detectCacheOrder) > detectCacheMaxSize {
+		oldest := detectCacheOrder[0]
+		detectCacheOrder = detectCacheOrder[1:]
+		delete(detectCache, oldest)
+	}
+}
 
 // Detect 推断模型名所属的厂商 ID，无法判定时返回空串。
 func Detect(name string) string {
@@ -8,6 +72,15 @@ func Detect(name string) string {
 	if normalized == "" {
 		return ""
 	}
+	if vendor, ok := detectCacheGet(normalized); ok {
+		return vendor
+	}
+	vendor := detectVendor(normalized)
+	detectCacheSet(normalized, vendor)
+	return vendor
+}
+
+func detectVendor(normalized string) string {
 
 	segments := strings.Split(normalized, "/")
 	base := strings.TrimSpace(segments[len(segments)-1])

@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bestruirui/octopus/internal/helper"
@@ -23,8 +25,85 @@ func init() {
 	op.ToolsProbeFn = Run
 }
 
-// toolsProbeSemaphore 限制并发探测请求数（节流）。
-var toolsProbeSemaphore = make(chan struct{}, 1)
+// toolsProbeConcurrency 控制并发探测请求数（测试可下调）。
+var toolsProbeConcurrency = 4
+
+var (
+	toolsProbeSemaphoreOnce sync.Once
+	toolsProbeSemaphore     chan struct{}
+)
+
+type toolsProbeCall struct {
+	done   chan struct{}
+	result model.ToolsProbeResult
+	err    error
+}
+
+var (
+	toolsProbeFlightMu sync.Mutex
+	toolsProbeInFlight = map[string]*toolsProbeCall{}
+)
+
+func toolsProbeLimit() chan struct{} {
+	toolsProbeSemaphoreOnce.Do(func() {
+		toolsProbeSemaphore = make(chan struct{}, toolsProbeConcurrency)
+	})
+	return toolsProbeSemaphore
+}
+
+func toolsProbeWait(ctx context.Context, sem chan struct{}) error {
+	select {
+	case sem <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// toolsProbeDo 合并同一 (channelID, modelName, toolChoice) 的并发探测。
+func toolsProbeDo(
+	ctx context.Context,
+	channel model.Channel,
+	modelName, toolChoice string,
+	fn func() (model.ToolsProbeResult, error),
+) (model.ToolsProbeResult, error) {
+	key := fmt.Sprintf("%d\x00%s\x00%s", channel.ID, strings.ToLower(strings.TrimSpace(modelName)), toolChoice)
+	toolsProbeFlightMu.Lock()
+	if call, ok := toolsProbeInFlight[key]; ok {
+		toolsProbeFlightMu.Unlock()
+		select {
+		case <-call.done:
+			return call.result, call.err
+		case <-ctx.Done():
+			return model.ToolsProbeResult{}, ctx.Err()
+		}
+	}
+	call := &toolsProbeCall{done: make(chan struct{})}
+	toolsProbeInFlight[key] = call
+	toolsProbeFlightMu.Unlock()
+
+	call.result, call.err = fn()
+	close(call.done)
+	toolsProbeFlightMu.Lock()
+	delete(toolsProbeInFlight, key)
+	toolsProbeFlightMu.Unlock()
+	return call.result, call.err
+}
+
+// toolsProbeBackoff 仅在显式限流退避时等待，且可被 ctx 取消。
+func toolsProbeBackoff(ctx context.Context, delay time.Duration) error {
+	if delay <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 
 const probeTimeout = 12 * time.Second
 
@@ -56,15 +135,20 @@ func Run(ctx context.Context, channel model.Channel, modelName, toolChoice strin
 		return model.ToolsProbeResult{}, fmt.Errorf("channel %d has no enabled key with non-empty secret, tools probe skipped", channel.ID)
 	}
 
-	toolsProbeSemaphore <- struct{}{}
-	defer func() { <-toolsProbeSemaphore }()
+	return toolsProbeDo(ctx, channel, modelName, toolChoice, func() (model.ToolsProbeResult, error) {
+		sem := toolsProbeLimit()
+		if err := toolsProbeWait(ctx, sem); err != nil {
+			return model.ToolsProbeResult{}, err
+		}
+		defer func() { <-sem }()
 
-	// toolChoice="required" → 手动判别矩阵（含降级对照）
-	if toolChoice == "required" {
-		return runRequiredProbe(ctx, &channel, usedKey, modelName)
-	}
-	// auto 模式（自动探测）
-	return runAutoProbe(ctx, &channel, usedKey, modelName, ""), nil
+		// toolChoice="required" → 手动判别矩阵（含降级对照）
+		if toolChoice == "required" {
+			return runRequiredProbe(ctx, &channel, usedKey, modelName)
+		}
+		// auto 模式（自动探测）
+		return runAutoProbe(ctx, &channel, usedKey, modelName, ""), nil
+	})
 }
 
 // runRequiredProbe 手动 required 判别矩阵：required 请求 + 4xx 降级 auto 对照。
@@ -115,6 +199,12 @@ func runAutoProbe(ctx context.Context, channel *model.Channel, usedKey *model.Ch
 	if statusCode < 400 || statusCode >= 500 {
 		return model.ToolsProbeResult{State: model.ToolsProbeStateUnknown}
 	}
+	if statusCode == http.StatusTooManyRequests {
+		if err := toolsProbeBackoff(ctx, probeRetryAfter(resp.Header.Get("Retry-After"))); err != nil {
+			return model.ToolsProbeResult{State: model.ToolsProbeStateUnknown}
+		}
+		return model.ToolsProbeResult{State: model.ToolsProbeStateUnknown}
+	}
 	message := fmt.Sprintf("upstream error: %d: %s", statusCode, strings.TrimSpace(string(body)))
 	if op.MatchToolsUnsupportedError(message) {
 		// 白名单：≥2 确认才 unsupported；第 1 次 pending
@@ -124,6 +214,18 @@ func runAutoProbe(ctx context.Context, channel *model.Channel, usedKey *model.Ch
 		return model.ToolsProbeResult{State: model.ToolsProbeStatePending}
 	}
 	return model.ToolsProbeResult{State: model.ToolsProbeStateUnknown}
+}
+
+// probeRetryAfter 读取上游 429 的 Retry-After（秒），限制在 0..5s，避免无界等待。
+func probeRetryAfter(header string) time.Duration {
+	seconds, err := strconv.Atoi(strings.TrimSpace(header))
+	if err != nil || seconds <= 0 {
+		return 0
+	}
+	if seconds > 5 {
+		seconds = 5
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 // responseHasToolCall 判断 2xx 响应体是否含非 null 的工具调用（required 执行确认启发式）。

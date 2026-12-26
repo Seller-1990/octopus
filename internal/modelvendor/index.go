@@ -45,6 +45,7 @@ func ReplaceIndex(providerByModel map[string]string) {
 	indexMu.Lock()
 	modelIndex = next
 	indexMu.Unlock()
+	resetDetectCache()
 }
 
 // CapabilityEntry 模型能力注册表条目（Provider 用于 prefixAliases 过滤）。

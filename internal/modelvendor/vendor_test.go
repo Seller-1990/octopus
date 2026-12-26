@@ -1,6 +1,9 @@
 package modelvendor
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestDetect(t *testing.T) {
 	cases := []struct {
@@ -95,5 +98,35 @@ func TestDetectPrefersLocalRulesOverIndex(t *testing.T) {
 	ReplaceIndex(map[string]string{"claude-opus-4-5": "amazon"})
 	if got := Detect("claude-opus-4-5"); got != VendorAnthropic {
 		t.Fatalf("Detect(claude-opus-4-5) = %q, want %q", got, VendorAnthropic)
+	}
+}
+
+func TestDetectCacheBoundedAndInvalidatedOnIndexReplace(t *testing.T) {
+	resetDetectCache()
+	defer resetDetectCache()
+
+	if got := Detect("Z-Ai/GLM-5.2"); got != VendorZhipuAI {
+		t.Fatalf("unexpected vendor: %s", got)
+	}
+	if got := Detect("z-ai/glm-5.2"); got != VendorZhipuAI {
+		t.Fatalf("normalized cache key mismatch: %s", got)
+	}
+	for i := range detectCacheMaxSize + 50 {
+		Detect(fmt.Sprintf("bench-unknown-model-%d", i))
+	}
+	detectCacheMu.RLock()
+	size := len(detectCache)
+	detectCacheMu.RUnlock()
+	if size > detectCacheMaxSize {
+		t.Fatalf("detect cache exceeded bound: %d > %d", size, detectCacheMaxSize)
+	}
+
+	ReplaceIndex(map[string]string{"unique-cached-model": VendorAnthropic})
+	if got := Detect("unique-cached-model"); got != VendorAnthropic {
+		t.Fatalf("index lookup failed: %s", got)
+	}
+	ReplaceIndex(map[string]string{})
+	if got := Detect("unique-cached-model"); got != "" {
+		t.Fatalf("stale cache survived ReplaceIndex: %s", got)
 	}
 }

@@ -88,7 +88,6 @@ func StartBatch(ctx context.Context, items []BatchItem, toolChoice string) (*Bat
 	defaultBatchManager.mu.Unlock()
 
 	safe.Go("tools-test-batch", func() {
-		runCtx := context.Background()
 		// defer 兜底：即使 runBatchItem 内部 panic（safe.Go 会 recover），
 		// Running 也一定置 false，cleaner 才能回收任务、前端轮询才能结束（P2 修复）。
 		defer func() {
@@ -96,9 +95,16 @@ func StartBatch(ctx context.Context, items []BatchItem, toolChoice string) (*Bat
 			task.Running = false
 			defaultBatchManager.mu.Unlock()
 		}()
+		// 批量探测用 ctx 传播取消，放宽并发由 toolsProbeLimit 控制（默认 4）。
+		var workers sync.WaitGroup
 		for _, item := range items {
-			runBatchItem(runCtx, task, item)
+			workers.Add(1)
+			safe.Go("tools-test-batch-item", func() {
+				defer workers.Done()
+				runBatchItem(ctx, task, item)
+			})
 		}
+		workers.Wait()
 	})
 	// 返回快照副本，避免 handler 序列化 goroutine 仍在 append 的活指针（P0 修复）
 	return BatchStatus(task.ID), nil
