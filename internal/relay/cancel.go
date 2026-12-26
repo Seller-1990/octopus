@@ -12,6 +12,7 @@ var (
 	errFirstTokenTimeout        = stream.ErrFirstTokenTimeout
 	errUpstreamWSDialTimeout    = errors.New("upstream websocket dial timeout")
 	errWSClientMaxAge           = errors.New("websocket client max age reached")
+	errEmptyUpstreamResponse    = errors.New("upstream returned an empty response")
 )
 
 func contextError(ctx context.Context) error {
@@ -63,7 +64,9 @@ func isClientCancellation(ctx context.Context, err error) bool {
 		errors.Is(err, errWSClientMaxAge) || errors.Is(contextError(ctx), errWSClientMaxAge) {
 		return false
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	// 不看 err 是不是 DeadlineExceeded：上游拨号/读超时同样包装 DeadlineExceeded，
+	// 此时请求方 ctx 仍存活，必须继续故障转移而不是当作客户端取消。请求自身的时限由下面的 ctx.Err() 判定（对齐上游 dff29952）。
+	if errors.Is(err, context.Canceled) {
 		return true
 	}
 	if ctx == nil {

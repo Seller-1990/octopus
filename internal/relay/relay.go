@@ -1357,6 +1357,11 @@ func (ra *relayAttempt) handleResponsePassthrough(ctx context.Context, response 
 	if err != nil {
 		return fmt.Errorf("failed to read response body: %w", err)
 	}
+	// 直通路径也必须在写给客户端之前拒绝空壳响应，否则客户端收到 200 {} 后本次请求直接失败、不再换渠道。
+	// 用原始 JSON 探针判断，兼容原生 data 数组（embeddings）与 output/content（Responses/Anthropic）等非 Chat 字段。
+	if isEmptyRawNonStreamBody(body) {
+		return errEmptyUpstreamResponse
+	}
 
 	contentType := response.Header.Get("Content-Type")
 	if contentType == "" {
@@ -1970,6 +1975,10 @@ func (ra *relayAttempt) handleResponse(ctx context.Context, response *http.Respo
 		log.Warnf("failed to transform response: %v", err)
 		return fmt.Errorf("failed to transform outbound response: %w", err)
 	}
+	// 上游 200 但没有任何内容（如 {} 或不认识的结构）：算失败以便重试/换渠道（对齐上游 64cf6ea2，额外豁免 Responses RawResponsesOutputItems）。
+	if isEmptyUpstreamResponsePayload(internalResponse) {
+		return errEmptyUpstreamResponse
+	}
 
 	inResponse, err := ra.inAdapter.TransformResponse(ctx, internalResponse)
 	if err != nil {
@@ -1980,6 +1989,55 @@ func (ra *relayAttempt) handleResponse(ctx context.Context, response *http.Respo
 
 	ra.c.Data(http.StatusOK, "application/json", inResponse)
 	return nil
+}
+
+func isEmptyUpstreamResponsePayload(internalResponse *model.InternalLLMResponse) bool {
+	if internalResponse == nil {
+		return true
+	}
+	if internalResponse.Error != nil {
+		return false
+	}
+	return len(internalResponse.Choices) == 0 &&
+		len(internalResponse.EmbeddingData) == 0 &&
+		len(internalResponse.RawResponsesOutputItems) == 0
+}
+
+func isEmptyRawNonStreamBody(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return true
+	}
+	var probe struct {
+		Choices json.RawMessage `json:"choices"`
+		Data    json.RawMessage `json:"data"`
+		Output  json.RawMessage `json:"output"`
+		Content json.RawMessage `json:"content"`
+		Error   json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(trimmed, &probe); err != nil {
+		// 非 JSON 对象的非空响应保持既有直通语义，避免误伤特殊上游格式。
+		return false
+	}
+	if rawPayloadFieldNonEmpty(probe.Error) {
+		return false
+	}
+	return !rawPayloadFieldNonEmpty(probe.Choices) &&
+		!rawPayloadFieldNonEmpty(probe.Data) &&
+		!rawPayloadFieldNonEmpty(probe.Output) &&
+		!rawPayloadFieldNonEmpty(probe.Content)
+}
+
+func rawPayloadFieldNonEmpty(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return false
+	}
+	switch string(trimmed) {
+	case "null", "[]", "{}", `""`:
+		return false
+	}
+	return true
 }
 
 func (ra *relayAttempt) markProtocolFailure(stage dbmodel.ProtocolFailureStage) {
