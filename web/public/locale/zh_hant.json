@@ -906,11 +906,57 @@
     },
     "workspace": {
       "ariaLabel": "模型管理檢視",
-      "catalog": "模型目錄",
+      "catalog": "模型與比價",
       "discovery": "模型發現",
       "headers": "Header 策略",
       "global-prices": "全域價格",
-      "priceCompare": "價格對比"
+      "priceCompare": "模型與比價"
+    },
+    "unified": {
+      "title": "Canonical Model 統一搜尋表",
+      "modelCount": "顯示 {count} 個模型",
+      "sync": "同步目錄",
+      "syncComplete": "目錄同步完成",
+      "syncResult": "變更 {canonical} 個 Canonical Model、{candidates} 個候選",
+      "syncFailed": "目錄同步失敗",
+      "loadFailed": "目錄載入失敗：{message}",
+      "retry": "重試",
+      "empty": "沒有符合目前篩選的模型",
+      "searchPlaceholder": "搜尋標準模型名、別名或上游模型名",
+      "sortLabel": "排序",
+      "sort": {
+        "bestUsdAsc": "到手價從低到高",
+        "name": "模型名稱",
+        "quoteCountDesc": "可用路由數從多到少"
+      },
+      "filter": {
+        "ariaLabel": "報價可用性篩選",
+        "all": "全部",
+        "priced": "有可用渠道",
+        "unpriced": "未掛載報價"
+      },
+      "columns": {
+        "model": "標準模型名與別名 / 渠道模型",
+        "quotes": "可用渠道 / 報價數",
+        "bestOutput": "最低到手輸出價",
+        "range": "到手價區間",
+        "action": "操作"
+      },
+      "badge": {
+        "unpriced": "未掛載報價",
+        "priceUnknown": "價格未知",
+        "pendingMultiplier": "{count} 條倍率待核"
+      },
+      "compareInline": "行內比價",
+      "openDetail": "檢視完整比價與調優",
+      "closeDetail": "關閉",
+      "detailTitle": "完整比價與調優",
+      "inline": {
+        "summary": "到手輸出價 最低 / 中位 / 最高：",
+        "loading": "正在載入此模型的渠道報價...",
+        "loadFailed": "渠道報價載入失敗",
+        "empty": "此模型暫無有效報價"
+      }
     },
     "discovery": {
       "title": "模型發現",

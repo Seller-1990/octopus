@@ -906,11 +906,57 @@
     },
     "workspace": {
       "ariaLabel": "Model management views",
-      "catalog": "Catalog",
+      "catalog": "Models & Pricing",
       "discovery": "Discovery",
       "headers": "Header policies",
       "global-prices": "Global prices",
-      "priceCompare": "Price Compare"
+      "priceCompare": "Models & Pricing"
+    },
+    "unified": {
+      "title": "Canonical Model unified search",
+      "modelCount": "Showing {count} models",
+      "sync": "Sync catalog",
+      "syncComplete": "Catalog synced",
+      "syncResult": "Changed {canonical} canonical models and {candidates} candidates",
+      "syncFailed": "Failed to sync catalog",
+      "loadFailed": "Failed to load catalog: {message}",
+      "retry": "Retry",
+      "empty": "No models match the current filters",
+      "searchPlaceholder": "Search canonical name, alias or upstream model name",
+      "sortLabel": "Sort",
+      "sort": {
+        "bestUsdAsc": "Effective price: low to high",
+        "name": "Model name",
+        "quoteCountDesc": "Available routes: most first"
+      },
+      "filter": {
+        "ariaLabel": "Quote availability filter",
+        "all": "All",
+        "priced": "With quotes",
+        "unpriced": "No quotes attached"
+      },
+      "columns": {
+        "model": "Canonical model & aliases / upstream models",
+        "quotes": "Available routes / quotes",
+        "bestOutput": "Lowest effective output",
+        "range": "Effective price range",
+        "action": "Action"
+      },
+      "badge": {
+        "unpriced": "No quotes attached",
+        "priceUnknown": "Price unknown",
+        "pendingMultiplier": "{count} pending multiplier"
+      },
+      "compareInline": "Inline compare",
+      "openDetail": "Open full compare & tuning",
+      "closeDetail": "Close",
+      "detailTitle": "Full compare & tuning",
+      "inline": {
+        "summary": "Effective output, min / median / max:",
+        "loading": "Loading channel quotes for this model...",
+        "loadFailed": "Failed to load channel quotes",
+        "empty": "No valid quotes for this model"
+      }
     },
     "discovery": {
       "title": "Model discovery",

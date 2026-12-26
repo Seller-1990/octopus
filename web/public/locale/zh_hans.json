@@ -906,11 +906,57 @@
     },
     "workspace": {
       "ariaLabel": "模型管理视图",
-      "catalog": "模型目录",
+      "catalog": "模型与比价",
       "discovery": "模型发现",
       "headers": "Header 策略",
       "global-prices": "全局价格",
-      "priceCompare": "价格对比"
+      "priceCompare": "模型与比价"
+    },
+    "unified": {
+      "title": "Canonical Model 统一搜索表",
+      "modelCount": "显示 {count} 个模型",
+      "sync": "同步目录",
+      "syncComplete": "目录同步完成",
+      "syncResult": "变更 {canonical} 个 Canonical Model、{candidates} 个候选",
+      "syncFailed": "目录同步失败",
+      "loadFailed": "目录加载失败：{message}",
+      "retry": "重试",
+      "empty": "没有符合当前筛选的模型",
+      "searchPlaceholder": "搜索标准模型名、别名或上游模型名",
+      "sortLabel": "排序",
+      "sort": {
+        "bestUsdAsc": "到手价从低到高",
+        "name": "模型名称",
+        "quoteCountDesc": "可用路由数从多到少"
+      },
+      "filter": {
+        "ariaLabel": "报价可用性筛选",
+        "all": "全部",
+        "priced": "有可用渠道",
+        "unpriced": "未挂载报价"
+      },
+      "columns": {
+        "model": "标准模型名与别名 / 渠道模型",
+        "quotes": "可用渠道 / 报价数",
+        "bestOutput": "最低到手输出价",
+        "range": "到手价区间",
+        "action": "操作"
+      },
+      "badge": {
+        "unpriced": "未挂载报价",
+        "priceUnknown": "价格未知",
+        "pendingMultiplier": "{count} 条倍率待核"
+      },
+      "compareInline": "行内比价",
+      "openDetail": "查看完整比价与调优",
+      "closeDetail": "关闭",
+      "detailTitle": "完整比价与调优",
+      "inline": {
+        "summary": "到手输出价 最低 / 中位 / 最高：",
+        "loading": "正在加载该模型的渠道报价...",
+        "loadFailed": "渠道报价加载失败",
+        "empty": "该模型暂无有效报价"
+      }
     },
     "discovery": {
       "title": "模型发现",
