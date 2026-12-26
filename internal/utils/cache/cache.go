@@ -50,19 +50,9 @@ func New[K comparable, V any](shards int) Cache[K, V] {
 	if shards <= 0 {
 		shards = 1024
 	}
-	// getShard 使用位掩码取模，shards 必须是 2 的幂；非 2 的幂向上取整，
-	// 否则掩码位缺失会让一部分分片永远分不到 key（例如 shards=10 只用得到 4 个分片）。
-	if shards&(shards-1) != 0 {
-		power := 1
-		for power < shards {
-			power <<= 1
-		}
-		shards = power
-	}
 
 	c := &cache[K, V]{
-		shards:    make([]*shard[K, V], shards),
-		shardMask: uint64(shards - 1),
+		shards: make([]*shard[K, V], shards),
 	}
 	for i := 0; i < shards; i++ {
 		c.shards[i] = &shard[K, V]{hashmap: map[K]V{}}
@@ -72,8 +62,7 @@ func New[K comparable, V any](shards int) Cache[K, V] {
 }
 
 type cache[K comparable, V any] struct {
-	shards    []*shard[K, V]
-	shardMask uint64
+	shards []*shard[K, V]
 }
 
 func (c *cache[K, V]) Set(k K, v V) {
@@ -133,7 +122,8 @@ func (c *cache[K, V]) Len() int {
 }
 
 func (c *cache[K, V]) getShard(hashedKey uint64) (shard *shard[K, V]) {
-	return c.shards[hashedKey&c.shardMask]
+	// 直接取模支持任意分片数（非 2 的幂分片也能全部均匀参与，无位掩码截断或移位溢出问题）。
+	return c.shards[hashedKey%uint64(len(c.shards))]
 }
 
 func (c *cache[K, V]) Clear() {

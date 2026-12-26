@@ -4,26 +4,25 @@ import "testing"
 
 type namedKey string
 
-func TestCacheShardRoundUpAndDistribution(t *testing.T) {
+func TestCacheShardNonPowerOfTwoDistribution(t *testing.T) {
 	c := New[string, int](10)
 	impl, ok := c.(*cache[string, int])
 	if !ok {
 		t.Fatalf("unexpected cache impl %T", c)
 	}
-	if len(impl.shards) != 16 || impl.shardMask != 15 {
-		t.Fatalf("expected non-power-of-2 shards rounded up to 16, got %d mask=%d", len(impl.shards), impl.shardMask)
+	if len(impl.shards) != 10 {
+		t.Fatalf("expected exact non-power-of-2 shards = 10, got %d", len(impl.shards))
 	}
 
 	seen := make(map[int]bool)
 	for i := range 2000 {
 		key := string(rune('a'+i%26)) + string(rune('a'+i/26))
 		c.Set(key, i)
-		hashed := hashKey(key)
-		shardIdx := int(hashed & impl.shardMask)
+		shardIdx := int(hashKey(key) % uint64(len(impl.shards)))
 		seen[shardIdx] = true
 	}
-	if len(seen) != 16 {
-		t.Fatalf("expected keys distributed across all 16 shards, hit %d", len(seen))
+	if len(seen) != 10 {
+		t.Fatalf("expected keys distributed across all 10 shards, hit %d", len(seen))
 	}
 }
 
