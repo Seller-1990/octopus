@@ -5,6 +5,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 )
 
 type logger interface {
@@ -20,6 +21,8 @@ var stateMu sync.Mutex
 var requestCh chan struct{}
 var requestOnce *sync.Once
 var shutdownOnce *sync.Once
+
+var shutdownTimeout = 25 * time.Second
 
 func Init(log logger) {
 	stateMu.Lock()
@@ -68,9 +71,27 @@ func Shutdown() {
 		stateMu.Lock()
 		hooks := append([]func() error(nil), funcs...)
 		stateMu.Unlock()
+		deadline := time.NewTimer(shutdownTimeout)
+		defer deadline.Stop()
 		for i := len(hooks) - 1; i >= 0; i-- {
-			if err := hooks[i](); err != nil {
-				ilog.Errorf("Closing functions execution failed: %v", err)
+			select {
+			case <-deadline.C:
+				ilog.Errorf("Shutdown global deadline %s exceeded; %d hook(s) not executed (starting at index %d)", shutdownTimeout, i+1, i)
+				return
+			default:
+			}
+			done := make(chan error, 1)
+			go func(index int) {
+				done <- hooks[index]()
+			}(i)
+			select {
+			case err := <-done:
+				if err != nil {
+					ilog.Errorf("Closing functions execution failed: %v", err)
+				}
+			case <-deadline.C:
+				ilog.Errorf("Shutdown global deadline %s exceeded while hook %d was running; remaining %d hook(s) skipped", shutdownTimeout, i, i)
+				return
 			}
 		}
 		ilog.Infof("Shutdown completed successfully")

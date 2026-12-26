@@ -185,23 +185,6 @@ prepare_environment() {
 
     log_success "All required commands installed"
 
-    # Clean-tree guard: 未提交/未跟踪的代码混进构建产物是事故模式
-    # （2026-09-04 NAS 生产镜像混入未完成的 WIP 掩码功能），发布构建必须在
-    # 干净树上进行。SKIP_CLEAN_TREE_CHECK=1 可显式跳过（仅限本地调试构建）。
-    if [ "${SKIP_CLEAN_TREE_CHECK:-0}" != "1" ]; then
-        local dirty
-        dirty="$(git -C "${ROOT_DIR}" status --porcelain -- internal cmd main.go scripts web/src static go.mod go.sum 2>/dev/null || true)"
-        if [ -n "${dirty}" ]; then
-            log_error "Working tree has uncommitted changes; refusing to build."
-            log_error "Commit or stash them first, or set SKIP_CLEAN_TREE_CHECK=1 for local debug builds."
-            log_error "Dirty paths: $(echo "${dirty}" | head -5 | tr '\n' ' ')"
-            return 1
-        fi
-        log_success "Working tree is clean"
-    else
-        log_warning "Skipping clean-tree check (SKIP_CLEAN_TREE_CHECK=1)"
-    fi
-
     # Create output directory and subdirectories
     log_info "Creating output directory structure: ${OUTPUT_DIR}"
 
@@ -236,12 +219,32 @@ prepare_environment() {
     log_success "Created output subdirectories: bin, docker, archives"
 
     log_info "Tidying Go modules..."
-    if ! go mod tidy >/dev/null 2>&1; then
+    if ! go mod tidy -diff >/dev/null 2>&1; then
         log_error "Failed to tidy Go modules"
         return 1
     fi
 
     log_success "Build environment ready"
+}
+
+# Clean-tree guard: 未提交/未跟踪的代码混进构建产物是事故模式
+# （2026-09-04 NAS 生产镜像混入未完成的 WIP 掩码功能），发布构建必须在
+# 干净树上进行。在 go mod tidy 与 update_price 生成之后、go build 之前检查，
+# 确保生成步骤没有弄脏工作树。SKIP_CLEAN_TREE_CHECK=1 可显式跳过（仅限本地调试构建）。
+check_clean_tree() {
+    if [ "${SKIP_CLEAN_TREE_CHECK:-0}" != "1" ]; then
+        local dirty
+        dirty="$(git -C "${ROOT_DIR}" status --porcelain -- internal cmd main.go scripts web/src static go.mod go.sum 2>/dev/null || true)"
+        if [ -n "${dirty}" ]; then
+            log_error "Working tree has uncommitted changes; refusing to build."
+            log_error "Commit or stash them first, or set SKIP_CLEAN_TREE_CHECK=1 for local debug builds."
+            log_error "Dirty paths: $(echo "${dirty}" | head -5 | tr '\n' ' ')"
+            return 1
+        fi
+        log_success "Working tree is clean"
+    else
+        log_warning "Skipping clean-tree check (SKIP_CLEAN_TREE_CHECK=1)"
+    fi
 }
 
 # =============================================================================
@@ -754,6 +757,10 @@ main() {
             exit 1
         fi
 
+        if ! check_clean_tree; then
+            exit 1
+        fi
+
         # Build for specified platform
         log_step "Building binary"
 
@@ -794,6 +801,10 @@ main() {
             exit 1
         fi
 
+        if ! check_clean_tree; then
+            exit 1
+        fi
+
         log_step "Building desktop binary"
         if ! build_desktop "${arch}"; then
             log_error "Failed to build desktop ${arch}"
@@ -830,6 +841,10 @@ main() {
         # Update price
         if ! update_price; then
             log_error "Failed to update price"
+            exit 1
+        fi
+
+        if ! check_clean_tree; then
             exit 1
         fi
 
