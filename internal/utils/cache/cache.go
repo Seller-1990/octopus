@@ -55,18 +55,24 @@ func New[K comparable, V any](shards int) Cache[K, V] {
 		shards: make([]*shard[K, V], shards),
 	}
 	for i := 0; i < shards; i++ {
-		c.shards[i] = &shard[K, V]{hashmap: map[K]V{}}
+		c.shards[i] = newShard[K, V](0)
 	}
 
 	return c
 }
 
+// NewBounded 创建按分片 FIFO 驱逐的有界缓存：当 maxEntries > 0 时，全局 Len() 严格不超过
+// maxEntries（分片数收敛到 min(shards, maxEntries)，保证每个分片 maxLen >= 1 且 maxLen 之和为 maxEntries）。
+// maxEntries <= 0 时回退为无界 New(shards)。
 func NewBounded[K comparable, V any](shards int, maxEntries int) Cache[K, V] {
 	if maxEntries <= 0 {
 		return New[K, V](shards)
 	}
 	if shards <= 0 {
 		shards = 16
+	}
+	if shards > maxEntries {
+		shards = maxEntries
 	}
 	base, rem := maxEntries/shards, maxEntries%shards
 	c := &cache[K, V]{
@@ -77,7 +83,7 @@ func NewBounded[K comparable, V any](shards int, maxEntries int) Cache[K, V] {
 		if i < rem {
 			capN++
 		}
-		c.shards[i] = &shard[K, V]{hashmap: map[K]V{}, maxLen: capN, ring: make([]K, capN)}
+		c.shards[i] = newShard[K, V](capN)
 	}
 	return c
 }
