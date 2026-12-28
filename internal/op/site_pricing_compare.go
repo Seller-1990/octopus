@@ -2,6 +2,7 @@ package op
 
 import (
 	"context"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -56,7 +57,7 @@ func SiteModelPriceCompare(
 	limit int,
 ) ([]SiteModelPriceCompareRow, SiteModelPriceCompareSummary, error) {
 	summary := SiteModelPriceCompareSummary{}
-	name := strings.ToLower(strings.TrimSpace(modelName))
+	name := lowerASCII(strings.TrimSpace(modelName))
 	if name == "" {
 		return nil, summary, nil
 	}
@@ -104,10 +105,10 @@ func SiteModelPriceCompare(
 			GroupKey:             quote.GroupKey,
 			RouteCandidateID:     quote.RouteCandidateID,
 			Currency:             quote.Currency,
-			Input:                quote.Input,
-			Output:               quote.Output,
+			Input:                finitePriceFloatOrZero(quote.Input),
+			Output:               finitePriceFloatOrZero(quote.Output),
 			ModelMultiplier:      nullableMultiplier(quote.ModelMultiplier),
-			GroupMultiplier:      effective.GroupMultiplier,
+			GroupMultiplier:      finitePriceFloatOrZero(effective.GroupMultiplier),
 			GroupMultiplierKnown: quote.GroupMultiplierKnown,
 			Source:               string(quote.Source),
 			ObservedAt:           quote.ObservedAt,
@@ -117,9 +118,13 @@ func SiteModelPriceCompare(
 		if effective.Convertible && effective.ExchangeRateToUSD > 0 {
 			inputUSD := effective.Input * effective.ExchangeRateToUSD
 			outputUSD := effective.Output * effective.ExchangeRateToUSD
-			row.InputUSD = &inputUSD
-			row.OutputUSD = &outputUSD
-			outputUSDs = append(outputUSDs, outputUSD)
+			if isFiniteFloat64(inputUSD) {
+				row.InputUSD = &inputUSD
+			}
+			if isFiniteFloat64(outputUSD) {
+				row.OutputUSD = &outputUSD
+				outputUSDs = append(outputUSDs, outputUSD)
+			}
 		}
 		rows = append(rows, row)
 	}
@@ -186,11 +191,22 @@ func accountNameByID(names map[int]string, accountID *int) string {
 }
 
 func nullableMultiplier(value float64) *float64 {
-	if value <= 0 {
+	if !isFiniteFloat64(value) || value <= 0 {
 		return nil
 	}
 	copied := value
 	return &copied
+}
+
+func isFiniteFloat64(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+func finitePriceFloatOrZero(value float64) float64 {
+	if !isFiniteFloat64(value) {
+		return 0
+	}
+	return value
 }
 
 func buildPriceCompareSummary(
@@ -198,23 +214,33 @@ func buildPriceCompareSummary(
 	outputUSDs []float64,
 ) SiteModelPriceCompareSummary {
 	summary := SiteModelPriceCompareSummary{RowCount: len(rows)}
-	if len(outputUSDs) == 0 {
+	sorted := make([]float64, 0, len(outputUSDs))
+	for _, v := range outputUSDs {
+		if isFiniteFloat64(v) {
+			sorted = append(sorted, v)
+		}
+	}
+	if len(sorted) == 0 {
 		return summary
 	}
-	sorted := append([]float64(nil), outputUSDs...)
 	sort.Float64s(sorted)
 	min := sorted[0]
 	max := sorted[len(sorted)-1]
 	median := sorted[len(sorted)/2]
 	if len(sorted)%2 == 0 {
 		median = (sorted[len(sorted)/2-1] + sorted[len(sorted)/2]) / 2
+		if math.IsInf(median, 0) {
+			median = sorted[len(sorted)/2-1]/2 + sorted[len(sorted)/2]/2
+		}
 	}
 	summary.MinOutputUSD = &min
 	summary.MedianOutputUSD = &median
 	summary.MaxOutputUSD = &max
 	if min > 0 && max > min {
 		spread := max / min
-		summary.SpreadRatio = &spread
+		if isFiniteFloat64(spread) {
+			summary.SpreadRatio = &spread
+		}
 	}
 	return summary
 }

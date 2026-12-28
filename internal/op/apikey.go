@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -248,6 +249,9 @@ var (
 )
 
 func APIKeyIncrementQuotaUsed(ctx context.Context, id int, cost float64) error {
+	if math.IsNaN(cost) || math.IsInf(cost, 0) {
+		return fmt.Errorf("quota cost must be finite, got %v", cost)
+	}
 	if id == 0 || cost <= 0 {
 		return nil
 	}
@@ -277,7 +281,7 @@ func APIKeyQuotaFlushDB(ctx context.Context) error {
 
 	var errs []error
 	for id, delta := range pending {
-		if delta <= 0 {
+		if delta <= 0 || math.IsNaN(delta) || math.IsInf(delta, 0) {
 			continue
 		}
 		if err := db.GetDB().WithContext(ctx).Model(&model.APIKey{}).Where("id = ?", id).

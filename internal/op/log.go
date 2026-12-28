@@ -1012,7 +1012,7 @@ func applyRelayLogDBFilters(query *gorm.DB, filter RelayLogListFilter) *gorm.DB 
 	case RelayLogStatusIndeterminate:
 		query = query.Where("outcome = ?", model.RequestOutcomeIndeterminate)
 	}
-	keyword := strings.ToLower(strings.TrimSpace(filter.Keyword))
+	keyword := lowerASCII(strings.TrimSpace(filter.Keyword))
 	if keyword == "" {
 		return query
 	}

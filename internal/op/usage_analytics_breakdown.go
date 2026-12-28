@@ -452,7 +452,7 @@ func usageAnalyticsBreakdownSearchGet(
 	groupColumns := config.groupColumns()
 	base := usageAnalyticsBaseQuery(ctx, normalized)
 	if value := strings.TrimSpace(search); value != "" {
-		base = base.Where("LOWER("+config.nameExpression()+") LIKE ?", "%"+strings.ToLower(value)+"%")
+		base = base.Where("LOWER("+config.nameExpression()+") LIKE ?", "%"+lowerASCII(value)+"%")
 	}
 	subquery := base.Session(&gorm.Session{}).Select(groupColumns).Group(groupColumns)
 	var total int64
@@ -736,7 +736,7 @@ func UsageAnalyticsDimensionsGet(
 	}
 	query := usageAnalyticsBaseQuery(ctx, normalized)
 	if value := strings.TrimSpace(search); value != "" {
-		query = query.Where("LOWER("+config.nameExpression()+") LIKE ?", "%"+strings.ToLower(value)+"%")
+		query = query.Where("LOWER("+config.nameExpression()+") LIKE ?", "%"+lowerASCII(value)+"%")
 	}
 	var rows []UsageDimensionOption
 	selectSQL := config.selectIDColumn() + " AS id, " + config.nameExpression() + " AS name"

@@ -77,7 +77,7 @@ func FuzzNormalizeModelIdentitySQLiteLower(f *testing.F) {
 	}
 	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
-		t.Fatalf("open: %v", err)
+		f.Fatalf("open: %v", err)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		// NormalizeModelIdentity trims outer whitespace; SQL LOWER does not trim.

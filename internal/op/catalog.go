@@ -29,7 +29,24 @@ var (
 )
 
 func NormalizeModelIdentity(value string) string {
-	return strings.ToLower(strings.TrimSpace(value))
+	return lowerASCII(strings.TrimSpace(value))
+}
+
+// lowerASCII matches SQLite built-in LOWER(), which only folds ASCII A-Z.
+// Returns s directly (zero allocation) when there is nothing to fold.
+func lowerASCII(value string) string {
+	for i := 0; i < len(value); i++ {
+		if c := value[i]; c >= 'A' && c <= 'Z' {
+			b := []byte(value)
+			for j := i; j < len(b); j++ {
+				if b[j] >= 'A' && b[j] <= 'Z' {
+					b[j] += 'a' - 'A'
+				}
+			}
+			return string(b)
+		}
+	}
+	return value
 }
 
 // resolveCapabilities 解析模型的能力位图（多模态/推理/语音/生图）：
@@ -835,7 +852,7 @@ func batchPriceQuotesForCandidates(ctx context.Context, candidates []model.Route
 			}
 		}
 		if name := strings.TrimSpace(candidate.UpstreamModelName); name != "" {
-			modelSet[strings.ToLower(name)] = struct{}{}
+			modelSet[lowerASCII(name)] = struct{}{}
 		}
 	}
 	if len(candidateIDs) == 0 && len(siteIDs) == 0 {
@@ -1317,7 +1334,7 @@ func routeCandidateScore(
 		}
 		return reliability * 10_000, true
 	case model.RoutingStrategyLowestCost:
-		if math.IsInf(priceValue, 1) {
+		if math.IsNaN(priceValue) || math.IsInf(priceValue, 0) {
 			return 0, false
 		}
 		return -priceValue, true
@@ -1328,7 +1345,7 @@ func routeCandidateScore(
 		return -latency, true
 	default:
 		costPenalty := 0.0
-		if !math.IsInf(priceValue, 1) {
+		if !math.IsNaN(priceValue) && !math.IsInf(priceValue, 0) && priceValue > -1 {
 			costPenalty = math.Log1p(priceValue) * 20
 		}
 		weightBonus := math.Log1p(float64(max(weight, 1))) * 10

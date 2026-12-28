@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"time"
 
@@ -370,7 +371,14 @@ func effectivePriceCosts(
 		inputUSD = inputRaw * effective.ExchangeRateToUSD
 		outputUSD = outputRaw * effective.ExchangeRateToUSD
 	}
-	return inputRaw, outputRaw, inputUSD, outputUSD
+	return finitePriceCostOrZero(inputRaw), finitePriceCostOrZero(outputRaw), finitePriceCostOrZero(inputUSD), finitePriceCostOrZero(outputUSD)
+}
+
+func finitePriceCostOrZero(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
 }
 
 func (m *RelayMetrics) SaveWithChannelStats(ctx context.Context, success bool, err error, attempts []model.ChannelAttempt, updateChannelStats bool) {
