@@ -43,6 +43,14 @@ type InboundStreamEventTransformer interface {
 	TransformStreamEvents(ctx context.Context, events []StreamEvent) ([]byte, error)
 }
 
+// StreamAggregationInbound feeds stream chunks/events into the inbound response aggregator
+// without encoding client-facing SSE bytes. It is intended for sidecar consumers such as the
+// passthrough metrics observer whose client bytes are already forwarded verbatim.
+type StreamAggregationInbound interface {
+	AggregateStreamChunk(chunk *InternalLLMResponse)
+	AggregateStreamEvents(events []StreamEvent)
+}
+
 /*
 请求流程
 非流式
