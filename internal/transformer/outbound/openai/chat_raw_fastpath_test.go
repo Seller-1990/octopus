@@ -10,7 +10,7 @@ import (
 
 func readReqBody(t *testing.T, body io.ReadCloser) []byte {
 	t.Helper()
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	b, err := io.ReadAll(body)
 	if err != nil {
 		t.Fatalf("read request body: %v", err)
