@@ -18,6 +18,9 @@ import (
 
 const (
 	relayLogBatchSize        = 200
+	relayLogSQLChunkSize     = 10
+	relayLogBackpressurePoll = 15 * time.Millisecond
+	relayLogBackpressureMax  = 2 * time.Second
 	relayLogFlushInterval    = time.Second
 	relayLogQueueSize        = 5000
 	relayLogQueueBytes       = 64 << 20
@@ -156,6 +159,7 @@ func enqueueRelayLogPending(
 	usage usagePendingRecord,
 ) error {
 	estimatedBytes := relayLogApproxBytes(relayLog)
+	var waited time.Duration
 	for {
 		relayLogPendingLock.Lock()
 		hasCountCapacity := len(relayLogPending) < relayLogQueueSize
@@ -175,9 +179,23 @@ func enqueueRelayLogPending(
 		relayLogPendingLock.Unlock()
 
 		// A full queue applies backpressure instead of losing the relay/usage
-		// pair. Both records are committed by relayLogFlushPendingBatch.
-		if err := relayLogFlushPendingBatch(ctx, relayLogBatchSize); err != nil {
-			return err
+		// pair, but request goroutines must not compete for relayLogFlushLock to
+		// run DB transactions themselves while the background writer is active.
+		// Wait briefly for freed space; only self-flush after a sustained stall
+		// (e.g. background writer not running) so forward progress is guaranteed.
+		signalRelayLogFlush()
+		waited += relayLogBackpressurePoll
+		if waited >= relayLogBackpressureMax {
+			if err := relayLogFlushPendingBatch(ctx, relayLogBatchSize); err != nil {
+				return err
+			}
+			waited = 0
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(relayLogBackpressurePoll):
 		}
 	}
 }
@@ -274,7 +292,7 @@ func relayLogFlushPendingBatch(ctx context.Context, batchSize int) error {
 
 	start := time.Now()
 	if err := db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.CreateInBatches(&batch, relayLogBatchSize).Error; err != nil {
+		if err := tx.CreateInBatches(&batch, relayLogSQLChunkSize).Error; err != nil {
 			return err
 		}
 		return persistUsageRecords(tx, usageBatch)
