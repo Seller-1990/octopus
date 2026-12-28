@@ -1,6 +1,15 @@
 package handlers
 
-import "testing"
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	dbpkg "github.com/bestruirui/octopus/internal/db"
+	"github.com/gin-gonic/gin"
+)
 
 func TestValidateDBExportOptions(t *testing.T) {
 	tests := []struct {
@@ -26,4 +35,44 @@ func TestValidateDBExportOptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExportDBDefaultsToZipAndKeepsExplicitJSON(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	if dbpkg.GetDB() != nil {
+		_ = dbpkg.Close()
+	}
+	if err := dbpkg.InitDB("sqlite", t.TempDir()+"/export-default.db", false); err != nil {
+		t.Fatalf("InitDB: %v", err)
+	}
+	t.Cleanup(func() { _ = dbpkg.Close() })
+
+	t.Run("omitted format returns zip even with stats", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/setting/export?include_stats=true", nil)
+		exportDB(c)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("default export status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+		}
+		if ct := rec.Header().Get("Content-Type"); ct != "application/zip" {
+			t.Fatalf("Content-Type = %q, want application/zip", ct)
+		}
+		if !bytes.HasPrefix(rec.Body.Bytes(), []byte("PK")) {
+			t.Fatalf("response body is not a zip archive (len=%d)", rec.Body.Len())
+		}
+	})
+
+	t.Run("explicit plain json remains available", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/setting/export?format=json&include_stats=false", nil)
+		exportDB(c)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("explicit json export status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+			t.Fatalf("Content-Type = %q, want application/json", ct)
+		}
+	})
 }

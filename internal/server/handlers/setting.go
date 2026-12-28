@@ -124,7 +124,7 @@ func setSetting(c *gin.Context) {
 func exportDB(c *gin.Context) {
 	includeLogs, _ := strconv.ParseBool(c.DefaultQuery("include_logs", "false"))
 	includeStats, _ := strconv.ParseBool(c.DefaultQuery("include_stats", "false"))
-	format := strings.ToLower(strings.TrimSpace(c.DefaultQuery("format", "json")))
+	format := strings.ToLower(strings.TrimSpace(c.DefaultQuery("format", "zip")))
 	if format != "json" && format != "zip" {
 		resp.Error(c, http.StatusBadRequest, "invalid format")
 		return

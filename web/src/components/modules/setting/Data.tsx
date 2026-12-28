@@ -25,8 +25,8 @@ export function SettingData() {
     const importDB = useImportDB();
 
     const [includeStats, setIncludeStats] = useState(true);
-    // 常规导出固定 JSON；含日志导出为 ZIP 流式归档
-    const [exportingKind, setExportingKind] = useState<'json' | 'logs' | null>(null);
+    // 导出统一使用 ZIP 流式归档；历史 JSON 备份仍可通过导入恢复
+    const [exportingKind, setExportingKind] = useState<'data' | 'logs' | null>(null);
 
     const [file, setFile] = useState<File | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -73,12 +73,10 @@ export function SettingData() {
         }
     };
 
-    const onExport = async (kind: 'json' | 'logs') => {
+    const onExport = async (kind: 'data' | 'logs') => {
         setExportingKind(kind);
         try {
-            await exportDB.mutateAsync(kind === 'logs'
-                ? { include_logs: true, include_stats: includeStats, format: 'zip' }
-                : { include_logs: false, include_stats: includeStats, format: 'json' });
+            await exportDB.mutateAsync({ include_logs: kind === 'logs', include_stats: includeStats, format: 'zip' });
             toast.success(t('backup.export.success'));
         } catch (e) {
             toast.error(e instanceof Error ? e.message : t('backup.export.failed'));
@@ -141,11 +139,11 @@ export function SettingData() {
                     type="button"
                     variant="outline"
                     className="w-full rounded-xl"
-                    onClick={() => onExport('json')}
+                    onClick={() => onExport('data')}
                     disabled={exportDB.isPending}
                 >
                     <Download className="size-4" />
-                    {exportingKind === 'json' ? t('backup.export.exporting') : t('backup.export.button')}
+                    {exportingKind === 'data' ? t('backup.export.exporting') : t('backup.export.button')}
                 </Button>
 
                 {/* 含日志归档：数据量大，使用 ZIP 流式写入 */}

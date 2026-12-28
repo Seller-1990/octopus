@@ -189,7 +189,7 @@ function exportFallbackFilename(format: 'json' | 'zip' = 'json') {
 export function useExportDB() {
     return useMutation({
         mutationFn: async (options: DBExportOptions = {}) => {
-            const format: 'json' | 'zip' = options.format ?? 'json';
+            const format: 'json' | 'zip' = options.format ?? 'zip';
             const params = new URLSearchParams();
             params.set('include_logs', String(!!options.include_logs));
             params.set('include_stats', String(!!options.include_stats));
