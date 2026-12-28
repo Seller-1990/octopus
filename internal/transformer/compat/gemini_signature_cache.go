@@ -7,14 +7,17 @@ import (
 	"github.com/bestruirui/octopus/internal/utils/cache"
 )
 
-const geminiThoughtSignatureTTL = 24 * time.Hour
+const (
+	geminiThoughtSignatureTTL           = 24 * time.Hour
+	geminiThoughtSignatureMaxCacheItems = 100000
+)
 
 type geminiThoughtSignatureEntry struct {
 	signature string
 	expiresAt time.Time
 }
 
-var geminiThoughtSignatureCache = cache.New[string, geminiThoughtSignatureEntry](64)
+var geminiThoughtSignatureCache = cache.NewBounded[string, geminiThoughtSignatureEntry](64, geminiThoughtSignatureMaxCacheItems)
 
 // SaveGeminiThoughtSignature stores Gemini's opaque thoughtSignature without
 // mutating the public tool_use ID that Anthropic clients keep in history.

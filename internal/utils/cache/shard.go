@@ -7,11 +7,39 @@ import (
 type shard[K comparable, V any] struct {
 	hashmap map[K]V
 	lock    sync.RWMutex
+	maxLen  int
+	ring    []K
+	head    int
+	filled  int
+}
+
+func (c *shard[K, V]) setLocked(k K, v V) {
+	if c.maxLen <= 0 {
+		c.hashmap[k] = v
+		return
+	}
+	if _, exists := c.hashmap[k]; exists {
+		c.hashmap[k] = v
+		return
+	}
+	if c.filled < c.maxLen {
+		c.ring[c.filled] = k
+		c.filled++
+	} else {
+		delete(c.hashmap, c.ring[c.head])
+		c.ring[c.head] = k
+		c.head = (c.head + 1) % c.maxLen
+	}
+	c.hashmap[k] = v
 }
 
 func (c *shard[K, V]) set(k K, v V) {
 	c.lock.Lock()
-	c.hashmap[k] = v
+	if c.maxLen == 0 {
+		c.hashmap[k] = v
+	} else {
+		c.setLocked(k, v)
+	}
 	c.lock.Unlock()
 }
 
@@ -32,7 +60,7 @@ func (c *shard[K, V]) getOrSet(k K, v V) (V, bool) {
 	if item, exist := c.hashmap[k]; exist {
 		return item, true
 	}
-	c.hashmap[k] = v
+	c.setLocked(k, v)
 	return v, false
 }
 
@@ -50,6 +78,11 @@ func (c *shard[K, V]) clear() {
 	c.lock.Lock()
 	defer c.lock.Unlock()
 	c.hashmap = map[K]V{}
+	if c.maxLen > 0 {
+		clear(c.ring)
+		c.head = 0
+		c.filled = 0
+	}
 }
 
 func (c *shard[K, V]) getAll() map[K]V {

@@ -174,7 +174,9 @@ func initSQLite(path string, config *gorm.Config) (*gorm.DB, error) {
 		"_pragma=synchronous(NORMAL)",
 		"_pragma=busy_timeout(5000)",
 		"_pragma=foreign_keys(ON)",
-		"_pragma=cache_size(-10000)",
+		// cache_size 负值单位为 KiB：4 MiB/连接（4 连接约 16 MiB，原约 40 MiB）；
+		// mmap_size 保持 256MiB——实测降到 64/128MiB 会拖慢超出窗口的大表扫描 30%+。
+		"_pragma=cache_size(-4096)",
 		"_pragma=mmap_size(268435456)",
 		"_pragma=temp_store(MEMORY)",
 	}

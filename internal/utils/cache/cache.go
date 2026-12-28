@@ -61,6 +61,27 @@ func New[K comparable, V any](shards int) Cache[K, V] {
 	return c
 }
 
+func NewBounded[K comparable, V any](shards int, maxEntries int) Cache[K, V] {
+	if maxEntries <= 0 {
+		return New[K, V](shards)
+	}
+	if shards <= 0 {
+		shards = 16
+	}
+	base, rem := maxEntries/shards, maxEntries%shards
+	c := &cache[K, V]{
+		shards: make([]*shard[K, V], shards),
+	}
+	for i := 0; i < shards; i++ {
+		capN := base
+		if i < rem {
+			capN++
+		}
+		c.shards[i] = &shard[K, V]{hashmap: map[K]V{}, maxLen: capN, ring: make([]K, capN)}
+	}
+	return c
+}
+
 type cache[K comparable, V any] struct {
 	shards []*shard[K, V]
 }
