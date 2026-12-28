@@ -17,6 +17,12 @@ func ParseRetryAfter(header string, now time.Time, max time.Duration) time.Durat
 		return 0
 	}
 	if secs, err := strconv.Atoi(header); err == nil {
+		if secs <= 0 || max <= 0 {
+			return 0
+		}
+		if int64(secs) > int64(max/time.Second) {
+			return max
+		}
 		return boundRetryAfter(time.Duration(secs)*time.Second, max)
 	}
 	retryAt, err := http.ParseTime(header)

@@ -242,7 +242,7 @@ func linkPriceQuoteRouteCandidate(query *gorm.DB, quote *model.SiteModelPriceQuo
 		Where(
 			"site_account_id = ? AND LOWER(upstream_model_name) = ?",
 			*quote.SiteAccountID,
-			strings.ToLower(quote.ModelName),
+			lowerASCII(quote.ModelName),
 		)
 	if quote.GroupKey != "" {
 		query = query.Where("site_group_key = ?", model.NormalizeSiteGroupKey(quote.GroupKey))
@@ -268,7 +268,7 @@ func deleteSupersededUnboundQuote(tx *gorm.DB, quote model.SiteModelPriceQuote) 
 		quote.IdentityKey,
 		quote.SiteID,
 		model.NormalizeSiteGroupKey(quote.GroupKey),
-		strings.ToLower(strings.TrimSpace(quote.ModelName)),
+		lowerASCII(strings.TrimSpace(quote.ModelName)),
 		quote.Source,
 	)
 	if quote.SiteAccountID == nil {
@@ -484,7 +484,7 @@ func priceQuotesForCandidate(
 		return nil, nil
 	}
 	query := db.GetDB().WithContext(ctx).
-		Where("LOWER(model_name) = ?", strings.ToLower(strings.TrimSpace(modelName)))
+		Where("LOWER(model_name) = ?", lowerASCII(strings.TrimSpace(modelName)))
 	if validOnly {
 		query = query.Where("status = ?", model.PriceQuoteStatusValid)
 	}
