@@ -69,6 +69,18 @@ func (i *ChatInbound) TransformStream(ctx context.Context, stream *model.Interna
 	return []byte("data: " + string(body) + "\n\n"), nil
 }
 
+func (i *ChatInbound) AggregateStreamChunk(chunk *model.InternalLLMResponse) {
+	if chunk != nil && chunk.Object != "[DONE]" {
+		i.streamAggregator.Add(chunk)
+	}
+}
+
+func (i *ChatInbound) AggregateStreamEvents(events []model.StreamEvent) {
+	if stream := model.InternalResponseFromStreamEvents(events); stream != nil && stream.Object != "[DONE]" {
+		i.streamAggregator.Add(stream)
+	}
+}
+
 func (i *ChatInbound) TransformStreamEvents(ctx context.Context, events []model.StreamEvent) ([]byte, error) {
 	stream := model.InternalResponseFromStreamEvents(events)
 	if stream == nil {

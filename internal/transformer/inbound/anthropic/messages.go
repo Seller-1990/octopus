@@ -739,6 +739,22 @@ func (i *MessagesInbound) TransformStream(ctx context.Context, stream *model.Int
 	return i.TransformStreamEvents(ctx, model.StreamEventsFromInternalResponse(stream))
 }
 
+func (i *MessagesInbound) AggregateStreamChunk(chunk *model.InternalLLMResponse) {
+	if chunk == nil || chunk.Object == "[DONE]" {
+		return
+	}
+	i.AggregateStreamEvents(model.StreamEventsFromInternalResponse(chunk))
+}
+
+func (i *MessagesInbound) AggregateStreamEvents(events []model.StreamEvent) {
+	if len(events) == 0 {
+		return
+	}
+	if stream := model.InternalResponseFromStreamEvents(events); stream != nil && stream.Object != "[DONE]" {
+		i.streamAggregator.Add(stream)
+	}
+}
+
 func (i *MessagesInbound) TransformStreamEvents(ctx context.Context, events []model.StreamEvent) ([]byte, error) {
 	if len(events) == 0 {
 		return nil, nil

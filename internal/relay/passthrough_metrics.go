@@ -39,15 +39,30 @@ func newPassthroughMetricsObserver(ra *relayAttempt) *passthroughMetricsObserver
 	}
 
 	// Try stream event adapter first (preferred), 与旧 collectPassthroughMetrics 完全相同的调用序列。
+	// 旁路只为 GetInternalResponse 聚合状态，客户端已拿到原始字节，无需再把入站事件编码成 SSE。
+	inAgg, aggOk := ra.inAdapter.(model.StreamAggregationInbound)
 	outEventAdapter, outOk := ra.outAdapter.(model.OutboundStreamEventTransformer)
 	inEventAdapter, inOk := ra.inAdapter.(model.InboundStreamEventTransformer)
-	if outOk && inOk {
+	switch {
+	case outOk && aggOk:
+		o.handleData = func(ctx context.Context, data []byte) {
+			if events, terr := outEventAdapter.TransformStreamEvent(ctx, data); terr == nil && len(events) > 0 {
+				inAgg.AggregateStreamEvents(events)
+			}
+		}
+	case outOk && inOk:
 		o.handleData = func(ctx context.Context, data []byte) {
 			if events, terr := outEventAdapter.TransformStreamEvent(ctx, data); terr == nil && len(events) > 0 {
 				_, _ = inEventAdapter.TransformStreamEvents(ctx, events)
 			}
 		}
-	} else {
+	case aggOk:
+		o.handleData = func(ctx context.Context, data []byte) {
+			if chunk, terr := ra.outAdapter.TransformStream(ctx, data); terr == nil && chunk != nil {
+				inAgg.AggregateStreamChunk(chunk)
+			}
+		}
+	default:
 		o.handleData = func(ctx context.Context, data []byte) {
 			if chunk, terr := ra.outAdapter.TransformStream(ctx, data); terr == nil && chunk != nil {
 				_, _ = ra.inAdapter.TransformStream(ctx, chunk)
