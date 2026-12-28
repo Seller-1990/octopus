@@ -51,7 +51,7 @@ func usageAnalyticsBreakdownCombined(
 	factQuery := usageAnalyticsFactQuery(ctx, filter, window)
 	aggregateQuery := usageAnalyticsAggregateQuery(ctx, filter, window)
 	if value := strings.TrimSpace(search); value != "" {
-		searchPattern := "%" + strings.ToLower(value) + "%"
+		searchPattern := "%" + lowerASCII(value) + "%"
 		factQuery = factQuery.Where("LOWER("+config.nameExpression()+") LIKE ?", searchPattern)
 		aggregateQuery = aggregateQuery.Where("LOWER("+config.nameExpression()+") LIKE ?", searchPattern)
 	}

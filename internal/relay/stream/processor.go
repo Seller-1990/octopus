@@ -124,6 +124,8 @@ type StreamProcessor struct {
 	firstToken     bool
 	terminalEvent  string
 	termination    Termination
+	termPending    []byte
+	termScanBuf    []byte
 }
 
 // NewStreamProcessor creates a processor from config.
@@ -325,9 +327,7 @@ func (p *StreamProcessor) processEvent(data []byte) error {
 	// fail immediately after the upstream emitted its terminal frame; losing
 	// the evidence would incorrectly turn a completed response into a generic
 	// transport failure.
-	if p.terminalEvent == "" && outputMayContainTerminalEvent(output, p.config.TerminalEvents) {
-		p.terminalEvent = terminalEventFromSSE(output, p.config.TerminalEvents, p.config.MaxEventSize)
-	}
+	p.observeOutputTerminalEvidence(output)
 	if _, err := p.config.Writer.Write(output); err != nil {
 		p.termination = TerminationWriteError
 		if p.rawBuffer.Len() > 0 && p.config.OnFinish != nil && p.config.BufferRawStream {
@@ -473,6 +473,66 @@ func (p *StreamProcessor) streamTerminalEvent() string {
 		return ""
 	}
 	return terminalEventFromSSE(p.rawBuffer.Bytes(), p.config.TerminalEvents, p.config.MaxEventSize)
+}
+
+// observeOutputTerminalEvidence keeps terminal detection invariant to byte-chunk boundaries.
+// Passthrough RawSource delivers arbitrary byte slices that can split an SSE event mid-frame;
+// keeping only the bytes after the last SSE blank-line separator lets the next chunk complete
+// the frame without re-buffering the whole stream or scanning complete frames repeatedly.
+func (p *StreamProcessor) observeOutputTerminalEvidence(output []byte) {
+	if p.terminalEvent != "" || len(output) == 0 || len(p.config.TerminalEvents) == 0 {
+		return
+	}
+
+	buf := output
+	if len(p.termPending) > 0 {
+		p.termScanBuf = append(p.termScanBuf[:0], p.termPending...)
+		p.termScanBuf = append(p.termScanBuf, output...)
+		buf = p.termScanBuf
+	}
+	if outputMayContainTerminalEvent(buf, p.config.TerminalEvents) {
+		if ev := terminalEventFromSSE(buf, p.config.TerminalEvents, p.config.MaxEventSize); ev != "" {
+			p.terminalEvent = ev
+			p.termPending = nil
+			p.termScanBuf = nil
+			return
+		}
+	}
+
+	bound := lastSSEEventBoundary(buf)
+	tail := buf[bound:]
+	maxCarry := p.config.MaxEventSize
+	if maxCarry <= 0 {
+		maxCarry = 32 * 1024 * 1024
+	}
+	if len(tail) > maxCarry {
+		tail = tail[len(tail)-maxCarry:]
+		if nl := bytes.IndexByte(tail, '\n'); nl >= 0 {
+			tail = tail[nl+1:]
+		} else {
+			tail = nil
+		}
+	}
+	p.termPending = append(p.termPending[:0], tail...)
+}
+
+// lastSSEEventBoundary returns the offset right after the last SSE blank line.
+func lastSSEEventBoundary(payload []byte) int {
+	last := 0
+	pos := 0
+	for pos < len(payload) {
+		nl := bytes.IndexByte(payload[pos:], '\n')
+		if nl < 0 {
+			break
+		}
+		lineEnd := pos + nl
+		line := payload[pos:lineEnd]
+		if len(bytes.TrimRight(line, "\r")) == 0 {
+			last = lineEnd + 1
+		}
+		pos = lineEnd + 1
+	}
+	return last
 }
 
 // outputMayContainTerminalEvent 廉价子串预筛（C250913-14）：每个 chunk 完整

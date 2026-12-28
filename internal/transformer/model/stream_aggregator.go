@@ -157,17 +157,7 @@ func mergeChoiceDelta(acc *choiceAccumulator, choice Choice) {
 }
 
 func MergeToolCallDelta(toolCalls []ToolCall, delta ToolCall) []ToolCall {
-	for i, tc := range toolCalls {
-		if tc.Index != delta.Index {
-			continue
-		}
-		// Index 不是唯一标识：Responses API 的 output_index 可能在
-		// message/reasoning item 之后重新从 0 计数。两侧 ID 均已存在且不同时，
-		// 不能把两个不同 tool call 的 name/arguments 拼接在一起；继续查找
-		// 是否有 ID 匹配的条目，找不到则按新 tool call 追加。
-		if delta.ID != "" && tc.ID != "" && delta.ID != tc.ID {
-			continue
-		}
+	mergeInto := func(i int) {
 		if delta.ID != "" {
 			toolCalls[i].ID = delta.ID
 		}
@@ -175,16 +165,50 @@ func MergeToolCallDelta(toolCalls []ToolCall, delta ToolCall) []ToolCall {
 			toolCalls[i].Type = delta.Type
 		}
 		if delta.Function.Name != "" {
-			if toolCalls[i].Function.Name == "" {
+			if toolCalls[i].Function.Name == "" || toolCalls[i].Function.Name == delta.Function.Name {
 				toolCalls[i].Function.Name = delta.Function.Name
-			} else if toolCalls[i].Function.Name != delta.Function.Name {
+			} else {
 				toolCalls[i].Function.Name += delta.Function.Name
 			}
 		}
 		if delta.Function.Arguments != "" {
 			toolCalls[i].Function.Arguments += delta.Function.Arguments
 		}
-		return toolCalls
+	}
+
+	// 1. Exact ID match at the same index always identifies the same tool call.
+	if delta.ID != "" {
+		for i, tc := range toolCalls {
+			if tc.Index == delta.Index && tc.ID == delta.ID {
+				mergeInto(i)
+				return toolCalls
+			}
+		}
+	}
+
+	// 2. A delta carrying a new ID may only claim an un-ID'd placeholder whose
+	// function name does not conflict with it; a conflicting name belongs to a
+	// separate tool call reusing the index.
+	if delta.ID != "" {
+		for i, tc := range toolCalls {
+			if tc.Index != delta.Index || tc.ID != "" {
+				continue
+			}
+			if delta.Function.Name != "" && tc.Function.Name != "" && delta.Function.Name != tc.Function.Name {
+				continue
+			}
+			mergeInto(i)
+			return toolCalls
+		}
+		return append(toolCalls, delta)
+	}
+
+	// 3. Un-ID'd deltas are fragments of the latest in-progress call at this index.
+	for i := len(toolCalls) - 1; i >= 0; i-- {
+		if toolCalls[i].Index == delta.Index {
+			mergeInto(i)
+			return toolCalls
+		}
 	}
 	return append(toolCalls, delta)
 }
