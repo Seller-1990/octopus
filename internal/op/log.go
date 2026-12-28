@@ -175,6 +175,11 @@ func enqueueRelayLogPending(
 		hasByteCapacity := relayLogPendingBytes+estimatedBytes <= relayLogQueueBytes ||
 			len(relayLogPending) == 0
 		if hasCountCapacity && hasByteCapacity {
+			if cap(relayLogPending) < relayLogQueueSize && len(relayLogPending)+relayLogBatchSize > cap(relayLogPending) {
+				grown := make([]model.RelayLog, len(relayLogPending), relayLogQueueSize)
+				copy(grown, relayLogPending)
+				relayLogPending = grown
+			}
 			relayLogPending = append(relayLogPending, relayLog)
 			relayLogUsagePending[relayLog.ID] = usage
 			relayLogPendingBytes += estimatedBytes

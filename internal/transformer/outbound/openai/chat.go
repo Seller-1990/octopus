@@ -174,6 +174,21 @@ func (o *ChatOutbound) TransformRequestRaw(
 }
 
 func rewriteRawChatRequestModel(rawBody []byte, modelName string) ([]byte, error) {
+	targetModel := strings.TrimSpace(modelName)
+	// 轻量探针：仅当原始 model 与目标完全一致且不需要注入 stream_options 时，
+	// 原样直通原始字节，避免把 messages/tools 全量反序列化为 map[string]any 再编码
+	// （每次约数十 KB 装箱分配与 JSON 重排）。任何探针失败或边缘类型不匹配都回退原路径。
+	var probe struct {
+		Model         string          `json:"model"`
+		Stream        bool            `json:"stream"`
+		StreamOptions json.RawMessage `json:"stream_options"`
+	}
+	if err := json.Unmarshal(rawBody, &probe); err == nil &&
+		probe.Model == targetModel &&
+		!probe.Stream || len(probe.StreamOptions) > 0 {
+		return rawBody, nil
+	}
+
 	var payload map[string]any
 	if err := json.Unmarshal(rawBody, &payload); err != nil {
 		return nil, fmt.Errorf("failed to decode raw chat request: %w", err)
