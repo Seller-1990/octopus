@@ -935,7 +935,7 @@ func (t SiteCredentialType) Validate() error {
 
 func (s *Site) Normalize() {
 	s.Name = strings.TrimSpace(s.Name)
-	s.BaseURL = strings.TrimRight(strings.TrimSpace(s.BaseURL), "/")
+	s.BaseURL = trimBaseURLEdges(s.BaseURL)
 	if s.Platform == SitePlatformSub2API {
 		s.BaseURL = normalizeSub2APIBaseURL(s.BaseURL)
 	}
@@ -948,7 +948,7 @@ func (s *Site) Normalize() {
 		}
 	}
 	if s.ExternalCheckinURL != nil {
-		trimmed := strings.TrimRight(strings.TrimSpace(*s.ExternalCheckinURL), "/")
+		trimmed := trimBaseURLEdges(*s.ExternalCheckinURL)
 		if trimmed == "" {
 			s.ExternalCheckinURL = nil
 		} else {
@@ -973,13 +973,28 @@ func (s *Site) Normalize() {
 	s.normalizeLegacyAPIPlatform()
 }
 
+// trimBaseURLEdges 迭代去除首尾空白与尾部 '/' 直到不动点：解决 TrimSpace 后再 TrimRight("/")
+// 露出内嵌空白（如 "0 /" -> "0 "）导致的二次规范化漂移，保证幂等且字符串每次严格变短必终止。
+func trimBaseURLEdges(s string) string {
+	for {
+		trimmed := strings.TrimRight(strings.TrimSpace(s), "/")
+		if trimmed == s {
+			return s
+		}
+		s = trimmed
+	}
+}
+
 func normalizeSub2APIBaseURL(baseURL string) string {
-	for i := 0; i < 4; i++ {
+	// 循环不变量：baseURL 满足 trimBaseURLEdges 不动点；每次剥离使字符串严格变短必终止，
+	// 终止时无后缀可剥，故再次调用 Normalize 的入口规范化对结果无影响，严格幂等。
+	baseURL = trimBaseURLEdges(baseURL)
+	for {
 		lower := strings.ToLower(baseURL)
 		matched := false
 		for _, suffix := range []string{"/api/v1", "/v1", "/models"} {
 			if strings.HasSuffix(lower, suffix) {
-				candidate := strings.TrimRight(baseURL[:len(baseURL)-len(suffix)], "/")
+				candidate := trimBaseURLEdges(baseURL[:len(baseURL)-len(suffix)])
 				if parsed, err := url.Parse(candidate); err == nil && parsed.Scheme != "" && parsed.Host != "" {
 					baseURL = candidate
 					matched = true
