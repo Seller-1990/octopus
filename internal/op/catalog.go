@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -807,12 +809,72 @@ func ChannelBalanceMap(ctx context.Context, items []model.GroupItem) map[int]flo
 }
 
 // channelBalanceByChannel 返回 channel_id -> 绑定账号余额（无绑定时为 0）。
+type channelBalanceMemo struct {
+	mu    sync.Mutex
+	byKey map[string]map[int]float64
+}
+
+type channelBalanceMemoCtxKey struct{}
+
+// WithChannelBalanceMemo 为单次 HTTP 请求上下文挂一份余额查询结果记忆，
+// 避免同一请求内路由排序与余额预检对同一批渠道重复执行余额 SQL；
+// 不同请求使用不同上下文实例，绝不跨请求保留余额缓存。
+func WithChannelBalanceMemo(ctx context.Context) context.Context {
+	return context.WithValue(ctx, channelBalanceMemoCtxKey{}, &channelBalanceMemo{})
+}
+
+func balanceMemoKey(channelIDs []int) string {
+	sorted := append([]int(nil), channelIDs...)
+	slices.Sort(sorted)
+	var b strings.Builder
+	for i, id := range sorted {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.Itoa(id))
+	}
+	return b.String()
+}
+
 func channelBalanceByChannel(ctx context.Context, items []model.GroupItem) map[int]float64 {
 	result := make(map[int]float64, len(items))
 	channelIDs := distinctChannelIDs(items)
 	if len(channelIDs) == 0 {
 		return result
 	}
+	memo, _ := ctx.Value(channelBalanceMemoCtxKey{}).(*channelBalanceMemo)
+	key := ""
+	if memo != nil {
+		key = balanceMemoKey(channelIDs)
+		memo.mu.Lock()
+		cached, ok := memo.byKey[key]
+		memo.mu.Unlock()
+		if ok {
+			return cached
+		}
+	}
+
+	queryIDs := channelIDs
+	if bindings, err := siteBindingsForChannels(ctx, channelIDs); err == nil {
+		queryIDs = queryIDs[:0]
+		for _, id := range channelIDs {
+			if _, ok := bindings[id]; ok {
+				queryIDs = append(queryIDs, id)
+			}
+		}
+		if len(queryIDs) == 0 {
+			if memo != nil {
+				memo.mu.Lock()
+				if memo.byKey == nil {
+					memo.byKey = make(map[string]map[int]float64)
+				}
+				memo.byKey[key] = result
+				memo.mu.Unlock()
+			}
+			return result
+		}
+	}
+
 	var rows []struct {
 		ChannelID int     `gorm:"column:channel_id"`
 		Balance   float64 `gorm:"column:balance"`
@@ -821,11 +883,19 @@ func channelBalanceByChannel(ctx context.Context, items []model.GroupItem) map[i
 		Table("site_channel_bindings AS b").
 		Select("b.channel_id AS channel_id, a.balance AS balance").
 		Joins("JOIN site_accounts AS a ON a.id = b.site_account_id").
-		Where("b.channel_id IN ?", channelIDs).
+		Where("b.channel_id IN ?", queryIDs).
 		Scan(&rows).Error; err == nil {
 		for _, row := range rows {
 			result[row.ChannelID] = row.Balance
 		}
+	}
+	if memo != nil {
+		memo.mu.Lock()
+		if memo.byKey == nil {
+			memo.byKey = make(map[string]map[int]float64)
+		}
+		memo.byKey[key] = result
+		memo.mu.Unlock()
 	}
 	return result
 }

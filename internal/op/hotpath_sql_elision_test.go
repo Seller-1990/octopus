@@ -97,3 +97,48 @@ func TestAppendRelayLogRecentZeroAllocationsAndPreservesOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestChannelBalanceRequestMemoDoesNotLeakAcrossRequests(t *testing.T) {
+	ctx := setupSiteOpTestDB(t)
+	clearSiteChannelBindingCache()
+	defer clearSiteChannelBindingCache()
+
+	site, account := createSiteOpTestSiteAccount(t, ctx, "memo-site", "memo-account")
+	_ = site
+	if err := dbpkg.GetDB().WithContext(ctx).Model(account).Update("balance", 77.5).Error; err != nil {
+		t.Fatalf("set initial balance failed: %v", err)
+	}
+	channel := model.Channel{Name: "memo-channel", Model: "mock-model", Enabled: true}
+	if err := ChannelCreate(&channel, ctx); err != nil {
+		t.Fatalf("ChannelCreate failed: %v", err)
+	}
+	binding := model.SiteChannelBinding{
+		SiteID: site.ID, SiteAccountID: account.ID, GroupKey: model.SiteDefaultGroupKey, ChannelID: channel.ID,
+	}
+	if err := dbpkg.GetDB().WithContext(ctx).Create(&binding).Error; err != nil {
+		t.Fatalf("create binding failed: %v", err)
+	}
+	clearSiteChannelBindingCache()
+
+	items := []model.GroupItem{{ChannelID: channel.ID}}
+	reqCtx := WithChannelBalanceMemo(ctx)
+	got1 := channelBalanceByChannel(reqCtx, items)[channel.ID]
+	if got1 != 77.5 {
+		t.Fatalf("first balance lookup = %v, want 77.5", got1)
+	}
+
+	// Balance changes mid-request (external writer): same request memo returns snapshot,
+	// fresh request context must observe new value.
+	if err := dbpkg.GetDB().WithContext(ctx).Model(account).Update("balance", 88.0).Error; err != nil {
+		t.Fatalf("update balance failed: %v", err)
+	}
+	gotMemo := channelBalanceByChannel(reqCtx, items)[channel.ID]
+	if gotMemo != 77.5 {
+		t.Fatalf("within same request context balance memo was not reused: got %v, want 77.5", gotMemo)
+	}
+	nextReqCtx := WithChannelBalanceMemo(ctx)
+	gotNext := channelBalanceByChannel(nextReqCtx, items)[channel.ID]
+	if gotNext != 88.0 {
+		t.Fatalf("next request context leaked stale balance memo: got %v, want 88.0", gotNext)
+	}
+}

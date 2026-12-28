@@ -490,6 +490,18 @@ func enrichUsageDimensions(ctx context.Context, batch []usagePendingRecord) erro
 	if len(channelIDs) == 0 {
 		return nil
 	}
+	if bindings, err := siteBindingsForChannels(ctx, channelIDs); err == nil {
+		filtered := make([]int, 0, len(channelIDs))
+		for _, id := range channelIDs {
+			if _, ok := bindings[id]; ok {
+				filtered = append(filtered, id)
+			}
+		}
+		channelIDs = filtered
+		if len(channelIDs) == 0 {
+			return nil
+		}
+	}
 
 	var rows []usageChannelDimension
 	if err := db.GetDB().WithContext(ctx).
