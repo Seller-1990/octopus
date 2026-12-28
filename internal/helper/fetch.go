@@ -338,15 +338,25 @@ func readModelFetchBody(resp *http.Response, limit int) ([]byte, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return io.ReadAll(io.LimitReader(resp.Body, maxModelFetchErrorBytes))
 	}
-	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, int64(max(limit, maxModelFetchErrorBytes))+1))
-	if err != nil {
-		return nil, err
+	readLimit := int64(max(limit, 0)) + 1
+	limited := io.LimitReader(resp.Body, readLimit)
+	var bodyBytes []byte
+	if resp.ContentLength > 0 && resp.ContentLength <= int64(max(limit, 0)) {
+		var buf bytes.Buffer
+		buf.Grow(int(resp.ContentLength))
+		if _, err := buf.ReadFrom(limited); err != nil {
+			return nil, err
+		}
+		bodyBytes = buf.Bytes()
+	} else {
+		var err error
+		bodyBytes, err = io.ReadAll(limited)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if len(bodyBytes) > limit {
 		return nil, fmt.Errorf("%w (%d bytes)", errModelFetchBodyTooLarge, limit)
-	}
-	if len(bodyBytes) == maxModelFetchErrorBytes {
-		return nil, fmt.Errorf("%w (%d bytes)", errModelFetchBodyTooLarge, maxModelFetchErrorBytes)
 	}
 	return bodyBytes, nil
 }
@@ -432,6 +442,9 @@ func decodeModelJSONResponse(statusCode int, contentType string, bodyBytes []byt
 	if len(trimmed) > maxBodyBytes {
 		return fmt.Errorf("decode response failed: %w (%d bytes)", errModelFetchBodyTooLarge, maxBodyBytes)
 	}
+	if handled, err := tryDecodeModelListFast(trimmed, result); handled {
+		return err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(trimmed))
 	if err := decoder.Decode(result); err != nil {
 		if summary := extractModelHTMLResponseSummary(contentType, bodyBytes); summary != "" {
@@ -449,15 +462,15 @@ func decodeModelJSONResponse(statusCode int, contentType string, bodyBytes []byt
 	switch envelope := result.(type) {
 	case *openAIModelListEnvelope:
 		if envelope.Data == nil {
-			return fmt.Errorf("decode response failed: response has no model list field (data/models)")
+			return errModelListFieldMissing
 		}
 	case *geminiModelListEnvelope:
 		if envelope.Models == nil {
-			return fmt.Errorf("decode response failed: response has no model list field (data/models)")
+			return errModelListFieldMissing
 		}
 	case *anthropicModelListEnvelope:
 		if envelope.Data == nil {
-			return fmt.Errorf("decode response failed: response has no model list field (data/models)")
+			return errModelListFieldMissing
 		}
 	}
 	return nil
