@@ -47,7 +47,13 @@ export function createEmptyCheckinSummary(): CheckinSummary {
   };
 }
 
-export function sitePlatformSupportsCheckin(platform: Site["platform"]) {
+export function sitePlatformSupportsCheckin(
+  platform: Site["platform"],
+  externalCheckinUrl?: string | null,
+) {
+  if (externalCheckinUrl && externalCheckinUrl.trim().length > 0) {
+    return true;
+  }
   switch (platform) {
     case "done-hub":
     case "sub2api":
@@ -61,8 +67,9 @@ export function sitePlatformSupportsCheckin(platform: Site["platform"]) {
 export function accountHasCheckinEnabled(
   account: Pick<SiteAccount, "auto_checkin">,
   platform: Site["platform"],
+  externalCheckinUrl?: string | null,
 ) {
-  return sitePlatformSupportsCheckin(platform) && account.auto_checkin;
+  return sitePlatformSupportsCheckin(platform, externalCheckinUrl) && account.auto_checkin;
 }
 
 export function accountIsDisabled(
@@ -87,7 +94,7 @@ function happenedToday(value?: string | null, now = new Date()) {
 }
 
 export function deriveCheckinStatus(
-  site: Pick<Site, "enabled" | "platform">,
+  site: Pick<Site, "enabled" | "platform" | "external_checkin_url">,
   account: Pick<
     SiteAccount,
     | "enabled"
@@ -102,7 +109,7 @@ export function deriveCheckinStatus(
     return "disabled";
   }
 
-  if (!accountHasCheckinEnabled(account, site.platform)) {
+  if (!accountHasCheckinEnabled(account, site.platform, site.external_checkin_url)) {
     return null;
   }
 
@@ -131,7 +138,7 @@ export function deriveCheckinStatus(
 }
 
 export function accountMatchesCheckinFilters(
-  site: Pick<Site, "enabled" | "platform" | "is_reserve">,
+  site: Pick<Site, "enabled" | "platform" | "is_reserve" | "external_checkin_url">,
   account: Pick<
     SiteAccount,
     | "enabled"

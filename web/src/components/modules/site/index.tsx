@@ -340,7 +340,7 @@ function buildSiteSummary(site: SiteRecord): SiteSummary {
     (account) =>
       account.enabled &&
       normalizedStatus(account.last_sync_status) === "idle" &&
-      (!accountHasCheckinEnabled(account, site.platform) ||
+      (!accountHasCheckinEnabled(account, site.platform, site.external_checkin_url) ||
         deriveCheckinStatus(site, account) === "idle"),
   );
 
@@ -415,26 +415,10 @@ function ExecutionSummary({
   );
 }
 
-function StaticSummary({
-  tone = "muted",
-  text,
-}: {
-  tone?: "muted" | "warning";
-  text: string;
-}) {
+function StaticSummary({ text }: { text: string }) {
   return (
-    <div
-      className={cn(
-        "flex items-start gap-2 text-xs",
-        tone === "warning" ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground",
-      )}
-    >
-      <span
-        className={cn(
-          "mt-1 size-2 shrink-0 rounded-full",
-          tone === "warning" ? "bg-amber-500" : "bg-muted-foreground/40",
-        )}
-      />
+    <div className="flex items-start gap-2 text-xs text-muted-foreground">
+      <span className="mt-1 size-2 shrink-0 rounded-full bg-muted-foreground/40" />
       <span className="min-w-0 truncate">{text}</span>
     </div>
   );
@@ -1802,10 +1786,15 @@ export function Site() {
                               : "muted";
                           const supportsCheckin = sitePlatformSupportsCheckin(
                             site.platform,
+                            site.external_checkin_url,
                           );
                           const canShowManualCheckin =
                             supportsCheckin &&
-                            accountHasCheckinEnabled(account, site.platform);
+                            accountHasCheckinEnabled(
+                              account,
+                              site.platform,
+                              site.external_checkin_url,
+                            );
 
                           return (
                             <article
@@ -2045,6 +2034,7 @@ export function Site() {
                                       accountHasCheckinEnabled(
                                         account,
                                         site.platform,
+                                        site.external_checkin_url,
                                       ) ? (
                                         <ExecutionSummary
                                           label="签到"
@@ -2061,10 +2051,7 @@ export function Site() {
                                         <StaticSummary text="签到未启用" />
                                       )
                                     ) : (
-                                      <StaticSummary
-                                        tone="warning"
-                                        text="当前平台不支持签到"
-                                      />
+                                      <StaticSummary text="当前平台不支持签到" />
                                     )}
                                     {account.auto_checkin &&
                                     account.random_checkin ? (

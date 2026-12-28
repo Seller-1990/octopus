@@ -320,7 +320,7 @@
       "export": {
         "title": "导出",
         "includeStats": "包含统计",
-        "button": "导出 JSON",
+        "button": "导出备份 (ZIP)",
         "exporting": "导出中...",
         "success": "开始导出",
         "failed": "导出失败",

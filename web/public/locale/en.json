@@ -320,7 +320,7 @@
       "export": {
         "title": "Export",
         "includeStats": "Include Stats",
-        "button": "Export JSON",
+        "button": "Export Backup (ZIP)",
         "exporting": "Exporting...",
         "success": "Export started",
         "failed": "Export failed",

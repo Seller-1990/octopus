@@ -2,22 +2,13 @@
 
 import { useCallback, useId, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { KeyRound, Plus, Loader, Trash2, Check, X, Info, CalendarDays, Pencil, Maximize2, Share2, Search } from 'lucide-react';
+import { KeyRound, Plus, Loader, Trash2, Check, X, Info, CalendarDays, Pencil, Share2, Search } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Input } from '@/components/ui/input';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
-import {
-    MorphingDialog,
-    MorphingDialogContainer,
-    MorphingDialogContent,
-    MorphingDialogDescription,
-    MorphingDialogTitle,
-    MorphingDialogTrigger,
-    useMorphingDialog,
-} from '@/components/ui/morphing-dialog';
 import {
     useAPIKeyList,
     useCreateAPIKey,
@@ -1082,58 +1073,3 @@ export function APIKeyPanelBase({
     );
 }
 
-function APIKeyDialogPanel() {
-    const { setIsOpen } = useMorphingDialog();
-    const t = useTranslations('setting');
-    return (
-        <>
-            <MorphingDialogTitle className="sr-only">{t('apiKey.title')}</MorphingDialogTitle>
-            <MorphingDialogDescription className="sr-only">
-                {t('apiKey.dialogDescription')}
-            </MorphingDialogDescription>
-            <APIKeyPanelBase
-                idPrefix="apikey-dialog"
-                containerClassName="rounded-3xl border border-border bg-card p-6 space-y-5 relative w-screen max-w-full md:max-w-xl"
-                listClassName="space-y-2 h-[calc(100dvh-10rem)] overflow-y-auto"
-                renderHeaderExtra={() => (
-                    <button
-                        type="button"
-                        onClick={() => setIsOpen(false)}
-                        aria-label={t('apiKey.close')}
-                        className="h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors hover:bg-muted"
-                        title={t('apiKey.close')}
-                    >
-                        <X className="size-4" />
-                    </button>
-                )}
-            />
-        </>
-    );
-}
-
-export function SettingAPIKey() {
-    const t = useTranslations('setting');
-    return (
-        <APIKeyPanelBase
-            idPrefix="apikey"
-            containerClassName="rounded-3xl border border-border bg-card p-6 space-y-5 relative"
-            listClassName="space-y-2 h-36 overflow-y-auto"
-            renderHeaderExtra={() => (
-                <MorphingDialog>
-                    <MorphingDialogTrigger
-                        aria-label={t('apiKey.expand')}
-                        title={t('apiKey.expand')}
-                        className="h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors hover:bg-muted"
-                    >
-                        <Maximize2 className="size-4" />
-                    </MorphingDialogTrigger>
-                    <MorphingDialogContainer>
-                        <MorphingDialogContent className="relative">
-                            <APIKeyDialogPanel />
-                        </MorphingDialogContent>
-                    </MorphingDialogContainer>
-                </MorphingDialog>
-            )}
-        />
-    );
-}
