@@ -77,6 +77,11 @@ func (i *EmbeddingInbound) TransformStream(ctx context.Context, stream *model.In
 }
 
 // GetInternalResponse returns the complete internal response for logging, statistics, etc.
+// StoreNonStreamResponse stores response directly without marshaling client JSON.
+func (i *EmbeddingInbound) StoreNonStreamResponse(response *model.InternalLLMResponse) {
+	i.storedResponse = response
+}
+
 func (i *EmbeddingInbound) GetInternalResponse(ctx context.Context) (*model.InternalLLMResponse, error) {
 	return i.storedResponse, nil
 }

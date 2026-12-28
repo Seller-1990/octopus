@@ -1159,6 +1159,11 @@ func (i *MessagesInbound) convertUsage(usage *model.Usage) *Usage {
 // GetInternalResponse returns the complete internal response for logging, statistics, etc.
 // For streaming: aggregates all stored stream chunks into a complete response
 // For non-streaming: returns the stored response
+// StoreNonStreamResponse stores response directly without marshaling client JSON.
+func (i *MessagesInbound) StoreNonStreamResponse(response *model.InternalLLMResponse) {
+	i.storedResponse = response
+}
+
 func (i *MessagesInbound) GetInternalResponse(ctx context.Context) (*model.InternalLLMResponse, error) {
 	if i.storedResponse != nil {
 		return i.storedResponse, nil

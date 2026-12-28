@@ -51,6 +51,13 @@ type StreamAggregationInbound interface {
 	AggregateStreamEvents(events []StreamEvent)
 }
 
+// NonStreamResponseStorer stores a non-stream response for metrics/replay retrieval
+// without re-encoding client-facing JSON. Client bytes are already forwarded verbatim
+// on the non-stream passthrough path.
+type NonStreamResponseStorer interface {
+	StoreNonStreamResponse(response *InternalLLMResponse)
+}
+
 /*
 请求流程
 非流式

@@ -1368,14 +1368,20 @@ func (ra *relayAttempt) handleResponsePassthrough(ctx context.Context, response 
 	}
 	ra.c.Data(http.StatusOK, contentType, body)
 
-	// Sidecar metrics parse
+	// Sidecar metrics / storedResponse parse：客户端已收到原始 body，只需入站保存 internalResponse
+	// 供指标或 Responses replay 回退读取，不再经 inAdapter.TransformResponse 重编码一份丢弃的 JSON。
+	// outbound.TransformResponse 只读不改 Header，省去 Clone。
 	sidecarResp := &http.Response{
 		StatusCode: response.StatusCode,
-		Header:     response.Header.Clone(),
+		Header:     response.Header,
 		Body:       io.NopCloser(bytes.NewReader(body)),
 	}
 	if internalResponse, err := ra.outAdapter.TransformResponse(ctx, sidecarResp); err == nil && internalResponse != nil {
-		_, _ = ra.inAdapter.TransformResponse(ctx, internalResponse)
+		if storer, ok := ra.inAdapter.(model.NonStreamResponseStorer); ok {
+			storer.StoreNonStreamResponse(internalResponse)
+		} else {
+			_, _ = ra.inAdapter.TransformResponse(ctx, internalResponse)
+		}
 		if cfg.CollectMetrics {
 			ra.collectResponse()
 		}
