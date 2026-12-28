@@ -51,10 +51,12 @@ func SaveCache() error {
 	defer cancel()
 	// 各路 flush 相互独立，短路会一次失败变多路丢失（F09）：
 	// 逐路执行并用 errors.Join 汇总，任何一路失败都不阻断其余几路。
+	// 停机收尾只刷未落盘的日志/用量，不做保留期过期清理（清理由每小时 TaskRelayLogSave 执行），
+	// 避免在大 relay_logs 表上停机做分批 DELETE 拖慢重启。
 	return errors.Join(
 		StatsSaveDB(ctx),
 		APIKeyQuotaFlushDB(ctx),
 		ChannelKeySaveDB(ctx),
-		RelayLogSaveDBTask(ctx),
+		RelayLogFlushPending(ctx),
 	)
 }

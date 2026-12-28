@@ -39,7 +39,7 @@ func Init() {
 	priceUpdateInterval := time.Duration(priceUpdateIntervalHours) * time.Hour
 	// 注册价格更新任务
 	Register(string(model.SettingKeyModelInfoUpdateInterval), priceUpdateInterval, true, func() {
-		if err := price.UpdateLLMPrice(context.Background()); err != nil {
+		if err := price.UpdateLLMPrice(taskRunContext()); err != nil {
 			log.Warnf("failed to update price info: %v", err)
 		}
 	})
@@ -75,7 +75,7 @@ func Init() {
 	// 配额增量 write-behind 落库（C250913-03）：每成功请求不再同步 UPDATE
 	// quota_used。错相 150s 避免与 stats_save/usage_maintenance 同相抢写锁。
 	RegisterWithPhase(TaskAPIKeyQuotaSave, 5*time.Minute, 150*time.Second, false, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(taskRunContext(), 30*time.Second)
 		defer cancel()
 		if err := op.APIKeyQuotaFlushDB(ctx); err != nil {
 			log.Warnf("api key quota flush failed: %v", err)
@@ -92,13 +92,13 @@ func Init() {
 	RegisterWithTimeout(TaskStatsSave, statsSaveInterval, 0, 30*time.Minute, false, op.StatsSaveDBTask)
 	// 注册中继日志保存任务
 	Register(TaskRelayLogSave, time.Hour, false, func() {
-		if err := op.RelayLogSaveDBTask(context.Background()); err != nil {
+		if err := op.RelayLogSaveDBTask(taskRunContext()); err != nil {
 			log.Warnf("relay log save db task failed: %v", err)
 		}
 	})
 
 	Register(TaskWSAffinityCleanup, 10*time.Minute, false, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(taskRunContext(), 30*time.Second)
 		defer cancel()
 		deleted, err := op.WSResponseAffinityCleanup(ctx, time.Now())
 		if err != nil {
@@ -127,7 +127,7 @@ func Init() {
 	// 孤儿组成员兜底清理：正常删渠道时 channelDel 已同步删除其组成员；
 	// 这里处理历史遗留/其他路径产生的「引用不存在渠道」的脏数据。
 	Register(TaskGroupItemOrphanCleanup, 30*time.Minute, true, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(taskRunContext(), 30*time.Second)
 		defer cancel()
 		deleted, err := op.CleanupOrphanGroupItems(ctx)
 		if err != nil {

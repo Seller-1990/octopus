@@ -42,7 +42,7 @@ func SiteOutlierRetireTask() {
 		log.Debugf("site outlier retire task finished, cost: %s", time.Since(startTime))
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(taskRunContext(), 10*time.Minute)
 	defer cancel()
 
 	cfg := loadOutlierConfig()

@@ -1,6 +1,7 @@
 package task
 
 import (
+	"context"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -41,11 +42,28 @@ var (
 	testAllowRegister   func() bool
 
 	shutdownDrainTimeout = 8 * time.Second
-	inFlightMu           sync.Mutex
-	inFlightStopping     bool
-	inFlightCount        int
-	inFlightZeroCh       = closedSignalChan()
+
+	// taskRunCtx 是所有后台任务的超时父上下文：停机时 stopAllTasksAndDrain 先取消它，
+	// 让在途 HTTP/DB 任务立即收到 ctx.Done，而不是干等自身分钟级超时或 drain 上限。
+	runCtxMu         sync.Mutex
+	runCtx           context.Context
+	runCancel        context.CancelFunc
+	inFlightMu       sync.Mutex
+	inFlightStopping bool
+	inFlightCount    int
+	inFlightZeroCh   = closedSignalChan()
 )
+
+// taskRunContext 返回当前调度周期的任务根上下文。StopAllTasks 取消后，若测试或下一次
+// 初始化已将 tasksStopped 复位为 false，则按需惰性重建未取消的根上下文。
+func taskRunContext() context.Context {
+	runCtxMu.Lock()
+	defer runCtxMu.Unlock()
+	if runCtx == nil || (runCtx.Err() != nil && !tasksStopped.Load()) {
+		runCtx, runCancel = context.WithCancel(context.Background())
+	}
+	return runCtx
+}
 
 func closedSignalChan() chan struct{} {
 	ch := make(chan struct{})
@@ -134,6 +152,11 @@ func stopAllTasksAndDrain(timeout time.Duration) {
 			close(entry.stopCh)
 		})
 	}
+	runCtxMu.Lock()
+	if runCancel != nil {
+		runCancel()
+	}
+	runCtxMu.Unlock()
 	drainInFlightTasks(timeout)
 }
 

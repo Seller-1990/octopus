@@ -16,7 +16,7 @@ const verificationRetrySweepLimit = 10
 // 保留期来自设置 verification_session_retention_days（默认 7 天）；
 // 启动即执行一次，清掉升级前的存量积压。
 func VerificationRetentionTask() {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(taskRunContext(), 2*time.Minute)
 	defer cancel()
 	days, err := op.SettingGetInt(model.SettingKeyVerificationSessionRetentionDays)
 	if err != nil || days <= 0 {
@@ -33,7 +33,7 @@ func VerificationRetentionTask() {
 }
 
 func VerificationRetryTask() {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(taskRunContext(), 10*time.Minute)
 	defer cancel()
 
 	if cleaned, err := op.VerificationSessionCleanup(ctx, time.Now()); err != nil {
