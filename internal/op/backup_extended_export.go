@@ -210,36 +210,21 @@ func writeZipUsageRequestFactsNDJSON(
 	zw *zip.Writer,
 	conn *gorm.DB,
 ) error {
-	entry, err := guard.createEntry(zw, "usage_request_facts.ndjson")
-	if err != nil {
-		return err
-	}
-	var lastID int64
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	var lastRelayLogID int64
+	return writeZipPagedNDJSON(ctx, guard, zw, "usage_request_facts.ndjson", func() ([]model.UsageRequestFact, bool, error) {
 		var batch []model.UsageRequestFact
 		if err := conn.WithContext(ctx).
-			Where("relay_log_id > ?", lastID).
+			Where("relay_log_id > ?", lastRelayLogID).
 			Order("relay_log_id ASC").
 			Limit(dbExportLogBatchSize).
 			Find(&batch).Error; err != nil {
-			return fmt.Errorf("zip read usage_request_facts: %w", err)
+			return nil, false, fmt.Errorf("zip read usage_request_facts: %w", err)
 		}
-		if len(batch) == 0 {
-			return nil
+		if len(batch) > 0 {
+			lastRelayLogID = batch[len(batch)-1].RelayLogID
 		}
-		for index := range batch {
-			if err := guard.writeRecord(entry, "usage_request_facts.ndjson", &batch[index]); err != nil {
-				return err
-			}
-		}
-		lastID = batch[len(batch)-1].RelayLogID
-		if len(batch) < dbExportLogBatchSize {
-			return nil
-		}
-	}
+		return batch, len(batch) < dbExportLogBatchSize, nil
+	})
 }
 
 func writeZipUsageAttemptFactsNDJSON(
@@ -248,17 +233,10 @@ func writeZipUsageAttemptFactsNDJSON(
 	zw *zip.Writer,
 	conn *gorm.DB,
 ) error {
-	entry, err := guard.createEntry(zw, "usage_attempt_facts.ndjson")
-	if err != nil {
-		return err
-	}
 	var lastRelayLogID int64
 	var lastAttemptNumber int
 	hasCursor := false
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	return writeZipPagedNDJSON(ctx, guard, zw, "usage_attempt_facts.ndjson", func() ([]model.UsageAttemptFact, bool, error) {
 		var batch []model.UsageAttemptFact
 		query := conn.WithContext(ctx)
 		if hasCursor {
@@ -273,24 +251,16 @@ func writeZipUsageAttemptFactsNDJSON(
 			Order("relay_log_id ASC, attempt_number ASC").
 			Limit(dbExportLogBatchSize).
 			Find(&batch).Error; err != nil {
-			return fmt.Errorf("zip read usage_attempt_facts: %w", err)
+			return nil, false, fmt.Errorf("zip read usage_attempt_facts: %w", err)
 		}
-		if len(batch) == 0 {
-			return nil
+		if len(batch) > 0 {
+			last := batch[len(batch)-1]
+			lastRelayLogID = last.RelayLogID
+			lastAttemptNumber = last.AttemptNumber
+			hasCursor = true
 		}
-		for index := range batch {
-			if err := guard.writeRecord(entry, "usage_attempt_facts.ndjson", &batch[index]); err != nil {
-				return err
-			}
-		}
-		last := batch[len(batch)-1]
-		lastRelayLogID = last.RelayLogID
-		lastAttemptNumber = last.AttemptNumber
-		hasCursor = true
-		if len(batch) < dbExportLogBatchSize {
-			return nil
-		}
-	}
+		return batch, len(batch) < dbExportLogBatchSize, nil
+	})
 }
 
 func writeZipUsageAggregatesNDJSON(
@@ -299,15 +269,8 @@ func writeZipUsageAggregatesNDJSON(
 	zw *zip.Writer,
 	conn *gorm.DB,
 ) error {
-	entry, err := guard.createEntry(zw, "usage_aggregates.ndjson")
-	if err != nil {
-		return err
-	}
 	lastKey := ""
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	return writeZipPagedNDJSON(ctx, guard, zw, "usage_aggregates.ndjson", func() ([]model.UsageAggregate, bool, error) {
 		var batch []model.UsageAggregate
 		query := conn.WithContext(ctx)
 		if lastKey != "" {
@@ -317,21 +280,13 @@ func writeZipUsageAggregatesNDJSON(
 			Order("aggregate_key ASC").
 			Limit(dbExportLogBatchSize).
 			Find(&batch).Error; err != nil {
-			return fmt.Errorf("zip read usage_aggregates: %w", err)
+			return nil, false, fmt.Errorf("zip read usage_aggregates: %w", err)
 		}
-		if len(batch) == 0 {
-			return nil
+		if len(batch) > 0 {
+			lastKey = batch[len(batch)-1].AggregateKey
 		}
-		for index := range batch {
-			if err := guard.writeRecord(entry, "usage_aggregates.ndjson", &batch[index]); err != nil {
-				return err
-			}
-		}
-		lastKey = batch[len(batch)-1].AggregateKey
-		if len(batch) < dbExportLogBatchSize {
-			return nil
-		}
-	}
+		return batch, len(batch) < dbExportLogBatchSize, nil
+	})
 }
 
 func writeZipSiteOperationAttemptsNDJSON(
@@ -340,34 +295,19 @@ func writeZipSiteOperationAttemptsNDJSON(
 	zw *zip.Writer,
 	conn *gorm.DB,
 ) error {
-	entry, err := guard.createEntry(zw, "site_operation_attempts.ndjson")
-	if err != nil {
-		return err
-	}
 	var lastID int64
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	return writeZipPagedNDJSON(ctx, guard, zw, "site_operation_attempts.ndjson", func() ([]model.SiteOperationAttempt, bool, error) {
 		var batch []model.SiteOperationAttempt
 		if err := conn.WithContext(ctx).
 			Where("id > ?", lastID).
 			Order("id ASC").
 			Limit(dbExportLogBatchSize).
 			Find(&batch).Error; err != nil {
-			return fmt.Errorf("zip read site_operation_attempts: %w", err)
+			return nil, false, fmt.Errorf("zip read site_operation_attempts: %w", err)
 		}
-		if len(batch) == 0 {
-			return nil
+		if len(batch) > 0 {
+			lastID = batch[len(batch)-1].ID
 		}
-		for index := range batch {
-			if err := guard.writeRecord(entry, "site_operation_attempts.ndjson", &batch[index]); err != nil {
-				return err
-			}
-		}
-		lastID = batch[len(batch)-1].ID
-		if len(batch) < dbExportLogBatchSize {
-			return nil
-		}
-	}
+		return batch, len(batch) < dbExportLogBatchSize, nil
+	})
 }

@@ -232,3 +232,35 @@ func preflightBackupZipRecordLimit(ctx context.Context, conn *gorm.DB) error {
 	}
 	return nil
 }
+
+// writeZipPagedNDJSON 是分页 NDJSON 导出的共享游标骨架，语义与原各 writeZip*NDJSON 逐行一致：
+// 先查 ctx.Err()；queryPage 负责按原游标条件查一批并返回（items, isLastBatch, err）；逐条 writeRecord 直到结束。
+func writeZipPagedNDJSON[T any](
+	ctx context.Context,
+	guard *backupZipExportGuard,
+	zw *zip.Writer,
+	fileName string,
+	queryPage func() ([]T, bool, error),
+) error {
+	entry, err := guard.createEntry(zw, fileName)
+	if err != nil {
+		return err
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		batch, last, err := queryPage()
+		if err != nil {
+			return err
+		}
+		for i := range batch {
+			if err := guard.writeRecord(entry, fileName, &batch[i]); err != nil {
+				return err
+			}
+		}
+		if last {
+			return nil
+		}
+	}
+}

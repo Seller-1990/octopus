@@ -1200,59 +1200,55 @@ func (ra *relayAttempt) clientRequestHeaders() http.Header {
 func (ra *relayAttempt) handleWSStreamResponseV2(ctx context.Context, reader *wsUpstreamReader) error {
 	defer ra.closeFirstTokenBudget()
 
-	// Hand off early heartbeat
 	ra.heartbeat.Hand()
 
-	// Build transform function
-	transform := func(ctx context.Context, data []byte) ([]byte, error) {
-		return ra.transformStreamData(ctx, string(data))
-	}
-
-	// Determine first token timeout
-	var firstTokenTimeout time.Duration
-	if ra.firstTokenTimeOutSec > 0 && ra.firstTokenBudget == nil {
-		firstTokenTimeout = time.Duration(ra.firstTokenTimeOutSec) * time.Second
-	}
-
-	// Create StreamProcessor
 	processor := stream.NewStreamProcessor(stream.StreamConfig{
-		Source:            stream.NewWSSource(reader),
-		Transform:         transform,
+		Source: stream.NewWSSource(reader),
+		Transform: func(ctx context.Context, data []byte) ([]byte, error) {
+			return ra.transformStreamData(ctx, string(data))
+		},
 		Writer:            ra.getStreamWriter(),
 		Context:           ctx,
-		FirstTokenTimeout: firstTokenTimeout,
+		FirstTokenTimeout: ra.streamProcessorFirstTokenTimeout(),
 		InactivityTimeout: streamInactivityTimeout(),
 		HeartbeatInterval: streamHeartbeatInterval(),
 		TerminalEvents:    clientSuccessTerminalEvents(ra.internalRequest.RawAPIFormat),
 		MaxEventSize:      maxSSEEventSize,
-		OnFirstToken: func() {
-			ra.metrics.SetFirstTokenTime(time.Now())
-			ra.stopFirstTokenTimer()
-		},
+		OnFirstToken:      ra.onStreamFirstToken,
 	})
+	return ra.finishStreamProcessor(ctx, processor, nil)
+}
 
-	// Run processor
+// finishStreamProcessor 驱动已装配的 StreamProcessor 并统一处理首字超时与错误映射。
+// closeOnFirstTokenTimeout 保留原路径差异：HTTP 非流包装响应超时关闭 Body，WS 流不关。
+func (ra *relayAttempt) finishStreamProcessor(ctx context.Context, processor *stream.StreamProcessor, closeBody io.ReadCloser) error {
 	err := processor.Run()
 	ra.streamResult = processor.Result()
 
-	// Track payload written for metrics collection
 	if processor.PayloadWritten() {
 		ra.streamPayloadWritten.Store(true)
 	}
 
-	// Handle first token timeout specifically
 	if err != nil && errors.Is(err, errFirstTokenTimeout) {
+		if closeBody != nil {
+			_ = closeBody.Close()
+		}
 		return ra.firstTokenTimeoutError()
 	}
 
-	// Check for context cancellation with first token timeout
 	if err != nil {
 		if timeoutErr := ra.firstTokenTimeoutIfNeeded(ctx, err); timeoutErr != nil {
 			return timeoutErr
 		}
 	}
-
 	return err
+}
+
+func (ra *relayAttempt) streamProcessorFirstTokenTimeout() time.Duration {
+	if ra.firstTokenTimeOutSec > 0 && ra.firstTokenBudget == nil {
+		return time.Duration(ra.firstTokenTimeOutSec) * time.Second
+	}
+	return 0
 }
 
 // forwardViaHTTP forwards the request using traditional HTTP.
@@ -1563,13 +1559,19 @@ func (ra *relayAttempt) sendRequest(req *http.Request) (*http.Response, error) {
 	if ra.channel.TLSFingerprint != "" {
 		return ra.sendFingerprintedRequest(req)
 	}
-
 	httpClient, err := helper.ChannelHTTPClientWithContext(req.Context(), ra.channel)
 	if err != nil {
 		log.Warnf("failed to get http client: %v", err)
 		return nil, err
 	}
+	return ra.finishUpstreamSend(req, httpClient.Do, "failed to send request: %v")
+}
 
+func (ra *relayAttempt) finishUpstreamSend(
+	req *http.Request,
+	exec func(*http.Request) (*http.Response, error),
+	errLogFormat string,
+) (*http.Response, error) {
 	req = ra.attachFirstTokenBudget(req)
 	req, cancelNonStreaming := ra.applyNonStreamingTimeout(req)
 	if err := ra.applyChannelCFCookie(req); err != nil {
@@ -1578,7 +1580,7 @@ func (ra *relayAttempt) sendRequest(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 
-	response, err := httpClient.Do(req)
+	response, err := exec(req)
 	if err != nil {
 		cancelNonStreaming()
 		if timeoutErr := ra.firstTokenTimeoutIfNeeded(req.Context(), err); timeoutErr != nil {
@@ -1588,7 +1590,7 @@ func (ra *relayAttempt) sendRequest(req *http.Request) (*http.Response, error) {
 		if isClientCancellation(req.Context(), err) {
 			log.Infof("request canceled before upstream response: %v", err)
 		} else {
-			log.Warnf("failed to send request: %v", err)
+			log.Warnf(errLogFormat, err)
 		}
 		ra.closeFirstTokenBudget()
 		return nil, err
@@ -1606,7 +1608,6 @@ func (ra *relayAttempt) sendRequest(req *http.Request) (*http.Response, error) {
 			onClose:    onClose,
 		}
 	}
-
 	return response, nil
 }
 
@@ -1618,59 +1619,22 @@ func (ra *relayAttempt) sendFingerprintedRequest(req *http.Request) (*http.Respo
 		log.Warnf("failed to get fingerprinted http client: %v", err)
 		return nil, err
 	}
-
-	req = ra.attachFirstTokenBudget(req)
-	req, cancelNonStreaming := ra.applyNonStreamingTimeout(req)
-	if err := ra.applyChannelCFCookie(req); err != nil {
-		ra.closeFirstTokenBudget()
-		cancelNonStreaming()
-		return nil, err
-	}
-
-	flatHeaders := make(map[string]string, len(req.Header))
-	for key, values := range req.Header {
-		if len(values) > 0 {
-			flatHeaders[key] = values[0]
+	return ra.finishUpstreamSend(req, func(r *http.Request) (*http.Response, error) {
+		flatHeaders := make(map[string]string, len(r.Header))
+		for key, values := range r.Header {
+			if len(values) > 0 {
+				flatHeaders[key] = values[0]
+			}
 		}
-	}
-
-	response, err := client.DoFingerprintedRequestContext(
-		req.Context(),
-		fpClient,
-		req.Method,
-		req.URL.String(),
-		req.Body,
-		flatHeaders,
-	)
-	if err != nil {
-		cancelNonStreaming()
-		if timeoutErr := ra.firstTokenTimeoutIfNeeded(req.Context(), err); timeoutErr != nil {
-			ra.closeFirstTokenBudget()
-			return nil, timeoutErr
-		}
-		if isClientCancellation(req.Context(), err) {
-			log.Infof("request canceled before upstream response: %v", err)
-		} else {
-			log.Warnf("failed to send fingerprinted request: %v", err)
-		}
-		ra.closeFirstTokenBudget()
-		return nil, err
-	}
-
-	var onClose func()
-	if ra.firstTokenBudget != nil {
-		onClose = ra.closeFirstTokenBudget
-	} else {
-		onClose = cancelNonStreaming
-	}
-	if response != nil && response.Body != nil && onClose != nil {
-		response.Body = &closeWithFuncReadCloser{
-			ReadCloser: response.Body,
-			onClose:    onClose,
-		}
-	}
-
-	return response, nil
+		return client.DoFingerprintedRequestContext(
+			r.Context(),
+			fpClient,
+			r.Method,
+			r.URL.String(),
+			r.Body,
+			flatHeaders,
+		)
+	}, "failed to send fingerprinted request: %v")
 }
 
 // applyChannelCFCookie 将渠道配置的 Cloudflare clearance cookie 注入请求。
@@ -1694,66 +1658,27 @@ func (ra *relayAttempt) applyChannelCFCookie(req *http.Request) error {
 func (ra *relayAttempt) handleStreamResponseV2(ctx context.Context, response *http.Response) error {
 	defer ra.closeFirstTokenBudget()
 
-	// Content-Type validation
 	if ct := response.Header.Get("Content-Type"); ct != "" && !strings.Contains(strings.ToLower(ct), "text/event-stream") {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 16*1024))
 		return fmt.Errorf("upstream returned non-SSE content-type %q for stream request: %s", ct, string(body))
 	}
-
-	// Hand off early heartbeat
 	ra.heartbeat.Hand()
 
-	// Build transform function
-	transform := func(ctx context.Context, data []byte) ([]byte, error) {
-		return ra.transformStreamData(ctx, string(data))
-	}
-
-	// Determine first token timeout
-	var firstTokenTimeout time.Duration
-	if ra.firstTokenTimeOutSec > 0 && ra.firstTokenBudget == nil {
-		firstTokenTimeout = time.Duration(ra.firstTokenTimeOutSec) * time.Second
-	}
-
-	// Create StreamProcessor
 	processor := stream.NewStreamProcessor(stream.StreamConfig{
-		Source:            stream.NewSSESource(response.Body, maxSSEEventSize),
-		Transform:         transform,
+		Source: stream.NewSSESource(response.Body, maxSSEEventSize),
+		Transform: func(ctx context.Context, data []byte) ([]byte, error) {
+			return ra.transformStreamData(ctx, string(data))
+		},
 		Writer:            ra.getStreamWriter(),
 		Context:           ctx,
-		FirstTokenTimeout: firstTokenTimeout,
+		FirstTokenTimeout: ra.streamProcessorFirstTokenTimeout(),
 		InactivityTimeout: streamInactivityTimeout(),
 		HeartbeatInterval: streamHeartbeatInterval(),
 		TerminalEvents:    clientSuccessTerminalEvents(ra.internalRequest.RawAPIFormat),
 		MaxEventSize:      maxSSEEventSize,
-		OnFirstToken: func() {
-			ra.metrics.SetFirstTokenTime(time.Now())
-			ra.stopFirstTokenTimer()
-		},
+		OnFirstToken:      ra.onStreamFirstToken,
 	})
-
-	// Run processor
-	err := processor.Run()
-	ra.streamResult = processor.Result()
-
-	// Track payload written for metrics collection
-	if processor.PayloadWritten() {
-		ra.streamPayloadWritten.Store(true)
-	}
-
-	// Handle first token timeout specifically
-	if err != nil && errors.Is(err, errFirstTokenTimeout) {
-		_ = response.Body.Close()
-		return ra.firstTokenTimeoutError()
-	}
-
-	// Check for context cancellation with first token timeout
-	if err != nil {
-		if timeoutErr := ra.firstTokenTimeoutIfNeeded(ctx, err); timeoutErr != nil {
-			return timeoutErr
-		}
-	}
-
-	return err
+	return ra.finishStreamProcessor(ctx, processor, response.Body)
 }
 
 // handleStreamResponsePassthroughV2 uses StreamProcessor for unified passthrough handling.
@@ -1761,74 +1686,42 @@ func (ra *relayAttempt) handleStreamResponseV2(ctx context.Context, response *ht
 func (ra *relayAttempt) handleStreamResponsePassthroughV2(ctx context.Context, response *http.Response, cfg model.PassthroughConfig) error {
 	defer ra.closeFirstTokenBudget()
 
-	// Content-Type validation
 	if ct := response.Header.Get("Content-Type"); ct != "" && !strings.Contains(strings.ToLower(ct), "text/event-stream") {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 16*1024))
 		return fmt.Errorf("upstream returned non-SSE content-type %q for stream request: %s", ct, string(body))
 	}
-
-	// Hand off early heartbeat
 	ra.heartbeat.Hand()
 
-	// Determine first token timeout
-	var firstTokenTimeout time.Duration
-	if ra.firstTokenTimeOutSec > 0 && ra.firstTokenBudget == nil {
-		firstTokenTimeout = time.Duration(ra.firstTokenTimeOutSec) * time.Second
-	}
-
-	// 增量旁路指标观察器：每收到一个上游块并写给客户端后顺带按 SSE 行解析喂给 adapter，
-	// 不再在内存里攒整条流，结束时也无需全量回放重跑 Transformer 链。
+	// 增量旁路指标观察器：每收到一个上游块并写给客户端后顺带按 SSE 行解析喂给 adapter。
 	metricsObserver := newPassthroughMetricsObserver(ra)
-
-	// Create StreamProcessor
 	processor := stream.NewStreamProcessor(stream.StreamConfig{
 		Source:            stream.NewRawSource(response.Body, 32*1024),
 		Transform:         nil, // Passthrough: no transformation
 		Writer:            ra.getStreamWriter(),
 		Context:           ctx,
-		FirstTokenTimeout: firstTokenTimeout,
+		FirstTokenTimeout: ra.streamProcessorFirstTokenTimeout(),
 		InactivityTimeout: streamInactivityTimeout(),
 		HeartbeatInterval: streamHeartbeatInterval(),
 		BufferRawStream:   false,
 		Observe:           metricsObserver.observe,
 		TerminalEvents:    cfg.TerminalEvents,
 		MaxEventSize:      maxSSEEventSize,
-		OnFirstToken: func() {
-			ra.metrics.SetFirstTokenTime(time.Now())
-			ra.stopFirstTokenTimer()
-		},
+		OnFirstToken:      ra.onStreamFirstToken,
 	})
-
-	// Run processor
-	err := processor.Run()
-	ra.streamResult = processor.Result()
-
-	// Track payload written for metrics collection
-	if processor.PayloadWritten() {
-		ra.streamPayloadWritten.Store(true)
-	}
-
-	// Handle first token timeout specifically
+	err := ra.finishStreamProcessor(ctx, processor, response.Body)
 	if err != nil && errors.Is(err, errFirstTokenTimeout) {
-		_ = response.Body.Close()
-		return ra.firstTokenTimeoutError()
+		return err
 	}
-
-	// Check for context cancellation with first token timeout
-	if err != nil {
-		if timeoutErr := ra.firstTokenTimeoutIfNeeded(ctx, err); timeoutErr != nil {
-			return timeoutErr
-		}
-	}
-
-	// 边流边采集的 adapter 状态已就绪：此处只需刷新 EOF 尾部无空行终止的残帧，再采集响应指标。
-	// collectResponse 内部有幂等 CAS，断连/正常结束/部分读错路径外层均只生效一次。
 	metricsObserver.finish(context.WithoutCancel(ctx))
 	if processor.PayloadWritten() && cfg.CollectMetrics {
 		ra.collectResponse()
 	}
-
 	return err
+}
+
+func (ra *relayAttempt) onStreamFirstToken() {
+	ra.metrics.SetFirstTokenTime(time.Now())
+	ra.stopFirstTokenTimer()
 }
 
 // transformStreamData 转换流式数据
