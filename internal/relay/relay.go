@@ -1305,7 +1305,7 @@ func (ra *relayAttempt) forwardViaHTTPPassthrough(ctx context.Context, pt model.
 	}
 
 	// Apply param overrides
-	if err := ra.applyParamOverride(outboundRequest); err != nil {
+	if err := ra.applyParamOverrideWithRawHint(outboundRequest, ra.rawBody); err != nil {
 		return 0, err
 	}
 
@@ -1493,6 +1493,16 @@ func (ra *relayAttempt) getStreamWriter() StreamWriter {
 
 // applyParamOverride merges channel-level JSON request overrides and records the final upstream payload.
 func (ra *relayAttempt) applyParamOverride(outboundRequest *http.Request) error {
+	return ra.applyParamOverrideWithRawHint(outboundRequest, nil)
+}
+
+func (ra *relayAttempt) applyParamOverrideWithRawHint(outboundRequest *http.Request, rawBody []byte) error {
+	// 未配置参数覆盖时 ApplyParamOverride 原样不动 body：直通路径直接复用已知字节切片，
+	// 避免每次请求额外 GetBody + io.ReadAll 全量复制一份兜底分词载荷（通常不会被消费）。
+	if len(rawBody) > 0 && (ra.channel.ParamOverride == nil || strings.TrimSpace(*ra.channel.ParamOverride) == "") {
+		ra.metrics.SetTransportRequestPayload(rawBody, ra.internalRequest.Model)
+		return nil
+	}
 	if err := helper.ApplyParamOverride(outboundRequest, ra.channel.ParamOverride); err != nil {
 		return err
 	}
@@ -1950,11 +1960,161 @@ func isEmptyUpstreamResponsePayload(internalResponse *model.InternalLLMResponse)
 		len(internalResponse.RawResponsesOutputItems) == 0
 }
 
+// isEmptyRawNonStreamBody 判断非流原始响应是否为不应透传给客户端的空壳。
+// 先用零分配的 json.Valid 校验语法，再直接在切片上扫描顶层键值（不经过 reflect/json.Unmarshal，
+// 避免每次响应为 5 个 RawMessage 字段分配数百字节）；任何含转义键名等复杂情况回退原解析。
 func isEmptyRawNonStreamBody(body []byte) bool {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 {
 		return true
 	}
+	if !json.Valid(trimmed) {
+		return false
+	}
+	if trimmed[0] != '{' {
+		// 合法 JSON 中仅 null 反序列化进 struct 成功且字段为空；数组/标量均报错 -> 非空。
+		return string(trimmed) == "null"
+	}
+	return isEmptyChatObjectPayload(trimmed)
+}
+
+// isEmptyChatObjectPayload 在已确认 json.Valid 的 JSON 对象上无分配扫描目标字段。
+func isEmptyChatObjectPayload(obj []byte) bool {
+	var nonEmptyErr, neChoices, neData, neOutput, neContent bool
+	i := 1
+	n := len(obj)
+	for {
+		for i < n && (obj[i] == ' ' || obj[i] == '\n' || obj[i] == '\r' || obj[i] == '\t') {
+			i++
+		}
+		if i >= n || obj[i] == '}' {
+			break
+		}
+		// obj[i] == '"'
+		keyStart := i + 1
+		keyEnd := keyStart
+		escaped := false
+		for keyEnd < n && obj[keyEnd] != '"' {
+			if obj[keyEnd] == '\\' {
+				escaped = true
+				keyEnd += 2
+				continue
+			}
+			keyEnd++
+		}
+		if escaped {
+			return isEmptyRawNonStreamBodyReference(obj)
+		}
+		key := obj[keyStart:keyEnd]
+		i = keyEnd + 1
+		for i < n && (obj[i] == ' ' || obj[i] == '\n' || obj[i] == '\r' || obj[i] == '\t') {
+			i++
+		}
+		i++ // skip ':'
+		for i < n && (obj[i] == ' ' || obj[i] == '\n' || obj[i] == '\r' || obj[i] == '\t') {
+			i++
+		}
+		valStart := i
+		i = skipJSONValueFast(obj, i)
+		val := bytes.TrimSpace(obj[valStart:i])
+
+		switch string(key) {
+		case "error":
+			nonEmptyErr = rawPayloadFieldNonEmpty(val)
+		case "choices":
+			neChoices = rawPayloadFieldNonEmpty(val)
+		case "data":
+			neData = rawPayloadFieldNonEmpty(val)
+		case "output":
+			neOutput = rawPayloadFieldNonEmpty(val)
+		case "content":
+			neContent = rawPayloadFieldNonEmpty(val)
+		default:
+			// encoding/json 对字段名做 ASCII 大小写折叠兜底匹配（如 "Choices"），走参考实现保持一致。
+			for _, target := range [...]string{"error", "choices", "data", "output", "content"} {
+				if len(key) == len(target) && strings.EqualFold(string(key), target) {
+					return isEmptyRawNonStreamBodyReference(obj)
+				}
+			}
+		}
+		for i < n && (obj[i] == ' ' || obj[i] == '\n' || obj[i] == '\r' || obj[i] == '\t') {
+			i++
+		}
+		if i < n && obj[i] == ',' {
+			i++
+			continue
+		}
+		break
+	}
+	if nonEmptyErr {
+		return false
+	}
+	return !neChoices && !neData && !neOutput && !neContent
+}
+
+// skipJSONValueFast 在合法 JSON 切片上跳过单个值，返回下一个分隔符下标。
+func skipJSONValueFast(b []byte, i int) int {
+	n := len(b)
+	if i >= n {
+		return i
+	}
+	if b[i] == '"' {
+		i++
+		for i < n {
+			if b[i] == '\\' {
+				i += 2
+				continue
+			}
+			if b[i] == '"' {
+				return i + 1
+			}
+			i++
+		}
+		return i
+	}
+	if b[i] != '{' && b[i] != '[' {
+		for i < n {
+			switch b[i] {
+			case ',', '}', ']', ' ', '\n', '\r', '\t':
+				return i
+			}
+			i++
+		}
+		return i
+	}
+	depth := 0
+	for i < n {
+		ch := b[i]
+		if ch == '"' {
+			i++
+			for i < n {
+				if b[i] == '\\' {
+					i += 2
+					continue
+				}
+				if b[i] == '"' {
+					break
+				}
+				i++
+			}
+			i++
+			continue
+		}
+		switch ch {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+		i++
+	}
+	return i
+}
+
+func isEmptyRawNonStreamBodyReference(trimmed []byte) bool {
 	var probe struct {
 		Choices json.RawMessage `json:"choices"`
 		Data    json.RawMessage `json:"data"`
@@ -1963,7 +2123,6 @@ func isEmptyRawNonStreamBody(body []byte) bool {
 		Error   json.RawMessage `json:"error"`
 	}
 	if err := json.Unmarshal(trimmed, &probe); err != nil {
-		// 非 JSON 对象的非空响应保持既有直通语义，避免误伤特殊上游格式。
 		return false
 	}
 	if rawPayloadFieldNonEmpty(probe.Error) {
