@@ -13,6 +13,7 @@ import (
 
 const (
 	usageFactBatchSize = 200
+	usageSQLChunkSize  = 10
 	usageFactQueueSize = 5000
 )
 
@@ -424,18 +425,24 @@ func usageFactsFlushPendingBatch(ctx context.Context, batchSize int) error {
 		return err
 	}
 
-	flushed := make(map[int64]struct{}, len(batch))
-	for _, item := range batch {
-		flushed[item.request.RelayLogID] = struct{}{}
-	}
 	usagePendingLock.Lock()
-	kept := usagePending[:0]
-	for _, item := range usagePending {
-		if _, ok := flushed[item.request.RelayLogID]; !ok {
-			kept = append(kept, item)
+	if len(usagePending) >= batchSize &&
+		usagePending[0].request.RelayLogID == batch[0].request.RelayLogID &&
+		usagePending[batchSize-1].request.RelayLogID == batch[batchSize-1].request.RelayLogID {
+		usagePending = usagePending[batchSize:]
+	} else {
+		flushed := make(map[int64]struct{}, len(batch))
+		for _, item := range batch {
+			flushed[item.request.RelayLogID] = struct{}{}
 		}
+		kept := usagePending[:0]
+		for _, item := range usagePending {
+			if _, ok := flushed[item.request.RelayLogID]; !ok {
+				kept = append(kept, item)
+			}
+		}
+		usagePending = kept
 	}
-	usagePending = kept
 	if len(usagePending) == 0 {
 		usagePending = make([]usagePendingRecord, 0, usageFactBatchSize)
 	}
@@ -454,14 +461,14 @@ func persistUsageRecords(tx *gorm.DB, records []usagePendingRecord) error {
 		attempts = append(attempts, records[i].attempts...)
 	}
 	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).
-		CreateInBatches(&requests, usageFactBatchSize).Error; err != nil {
+		CreateInBatches(&requests, usageSQLChunkSize).Error; err != nil {
 		return err
 	}
 	if len(attempts) == 0 {
 		return nil
 	}
 	return tx.Clauses(clause.OnConflict{DoNothing: true}).
-		CreateInBatches(&attempts, usageFactBatchSize).Error
+		CreateInBatches(&attempts, usageSQLChunkSize).Error
 }
 
 func enrichUsageDimensions(ctx context.Context, batch []usagePendingRecord) error {
