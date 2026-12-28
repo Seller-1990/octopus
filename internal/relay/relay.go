@@ -124,8 +124,9 @@ func Handler(inboundType inbound.InboundType, c *gin.Context) {
 		resp.ErrorWithCode(c, http.StatusNotFound, CodeRelayModelNotFound, "model not found")
 		return
 	}
+	balanceMemoCtx := op.WithChannelBalanceMemo(c.Request.Context())
 	group, routePreview, plannedCanonical, err := op.CatalogPlanGroup(
-		c.Request.Context(),
+		balanceMemoCtx,
 		requestModel,
 		protocolRequirements,
 		group,
@@ -284,7 +285,7 @@ func Handler(inboundType inbound.InboundType, c *gin.Context) {
 	// 余额预检（请求级一次性查询）：绑定站点账号且余额耗尽的渠道在进入转发前
 	// 直接跳过，省掉一次注定失败的上游往返。免费分组（倍率已知为 0）豁免——
 	// 免费模型的调用不消耗账号余额，不得因余额为 0 被跳过。
-	balanceByChannel := op.ChannelBalanceMap(c.Request.Context(), group.Items)
+	balanceByChannel := op.ChannelBalanceMap(balanceMemoCtx, group.Items)
 
 	for iter.Next() {
 		select {

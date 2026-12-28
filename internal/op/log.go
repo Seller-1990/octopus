@@ -127,10 +127,19 @@ func signalRelayLogFlush() {
 
 func appendRelayLogRecent(relayLog model.RelayLog) {
 	relayLogRecentLock.Lock()
+	if cap(relayLogRecent) < relayLogRecentMaxSize {
+		grown := make([]model.RelayLog, len(relayLogRecent), relayLogRecentMaxSize)
+		copy(grown, relayLogRecent)
+		relayLogRecent = grown
+	}
 	relayLogRecent = append(relayLogRecent, relayLog)
 	if len(relayLogRecent) > relayLogRecentMaxSize {
 		keep := relayLogRecentMaxSize / 2
-		relayLogRecent = append([]model.RelayLog(nil), relayLogRecent[len(relayLogRecent)-keep:]...)
+		// Shift the tail window to the front in place within the same backing
+		// array and clear the released tail so old string buffers are not retained.
+		n := copy(relayLogRecent, relayLogRecent[len(relayLogRecent)-keep:])
+		clear(relayLogRecent[n:])
+		relayLogRecent = relayLogRecent[:n]
 	}
 	relayLogRecentLock.Unlock()
 }

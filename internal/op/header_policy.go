@@ -349,8 +349,19 @@ func ResolveHeaderPolicy(
 	}{{scope: model.HeaderPolicyScopeGlobal, id: 0}}
 
 	if channelID > 0 {
-		var binding model.SiteChannelBinding
-		if err := db.GetDB().WithContext(ctx).Where("channel_id = ?", channelID).First(&binding).Error; err == nil {
+		bindings, cacheErr := siteBindingsForChannels(ctx, []int{channelID})
+		binding, bound := bindings[channelID]
+		if cacheErr != nil {
+			// 缓存加载失败时回退原直查路径，保持原有错误处理语义。
+			var dbBinding model.SiteChannelBinding
+			err := db.GetDB().WithContext(ctx).Where("channel_id = ?", channelID).First(&dbBinding).Error
+			if err == nil {
+				binding, bound = dbBinding, true
+			} else if err != gorm.ErrRecordNotFound {
+				return HeaderPolicyFailureFallback(), err
+			}
+		}
+		if bound {
 			scopes = append(scopes,
 				struct {
 					scope model.HeaderPolicyScope
@@ -361,8 +372,6 @@ func ResolveHeaderPolicy(
 					id    int
 				}{scope: model.HeaderPolicyScopeSiteAccount, id: binding.SiteAccountID},
 			)
-		} else if err != gorm.ErrRecordNotFound {
-			return HeaderPolicyFailureFallback(), err
 		}
 		scopes = append(scopes, struct {
 			scope model.HeaderPolicyScope
