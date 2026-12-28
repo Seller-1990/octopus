@@ -236,23 +236,7 @@ func (m *RelayMetrics) AttemptUsageSnapshot() *model.AttemptUsageSnapshot {
 		snapshot.FTUTKnown = true
 		snapshot.FTUTMS = m.FirstTokenTime.Sub(m.StartTime).Milliseconds()
 	}
-	if m.EffectivePrice != nil {
-		snapshot.PriceQuoteID = m.EffectivePrice.QuoteID
-		snapshot.PriceSource = m.EffectivePrice.Source
-		snapshot.PriceUnit = m.EffectivePrice.Unit
-		snapshot.PriceCurrency = m.EffectivePrice.Currency
-		snapshot.PriceInput = m.EffectivePrice.Input
-		snapshot.PriceOutput = m.EffectivePrice.Output
-		snapshot.PriceCacheRead = m.EffectivePrice.CacheRead
-		snapshot.PriceCacheWrite = m.EffectivePrice.CacheWrite
-		snapshot.PricePerRequest = m.EffectivePrice.PerRequest
-		snapshot.PriceMultiplier = m.EffectivePrice.GroupMultiplier
-		snapshot.PriceRateToUSD = m.EffectivePrice.ExchangeRateToUSD
-		snapshot.PriceObservedAt = m.EffectivePrice.ObservedAt
-		snapshot.PriceStale = m.EffectivePrice.Stale
-		snapshot.PriceConvertible = m.EffectivePrice.Convertible
-		snapshot.PriceMatchReason = m.EffectivePrice.MatchReason
-	}
+	applyPriceToUsageSnapshot(snapshot, m.EffectivePrice)
 	return snapshot
 }
 
@@ -403,46 +387,7 @@ func (m *RelayMetrics) SaveOutcomeWithChannelStats(
 	}
 	m.Outcome = outcome
 	duration := time.Since(m.StartTime)
-
-	globalStats := model.StatsMetrics{
-		WaitTime:    duration.Milliseconds(),
-		InputToken:  m.Stats.InputToken,
-		OutputToken: m.Stats.OutputToken,
-		InputCost:   m.Stats.InputCost,
-		OutputCost:  m.Stats.OutputCost,
-	}
-	switch outcome {
-	case model.RequestOutcomeSuccess:
-		globalStats.RequestSuccess = 1
-	case model.RequestOutcomeFailed:
-		globalStats.RequestFailed = 1
-	case model.RequestOutcomeClientCanceled:
-		globalStats.RequestCanceled = 1
-	default:
-		globalStats.RequestIndeterminate = 1
-	}
-
-	channelID, channelName := finalChannel(attempts)
-	op.StatsTotalUpdate(globalStats)
-	op.StatsHourlyUpdate(globalStats)
-	_ = op.StatsDailyUpdate(context.Background(), globalStats)
-	op.StatsAPIKeyUpdate(m.APIKeyID, globalStats)
-	if outcome == model.RequestOutcomeSuccess {
-		// 配额是持久化副作用：客户端收完响应即断连时请求 ctx 已取消，
-		// 裸 ctx 会让 UPDATE 失败且无重试，费用永久漏计（日志走 WithoutCancel，这里必须一致）。
-		if err := op.APIKeyIncrementQuotaUsed(context.WithoutCancel(ctx), m.APIKeyID, m.Stats.InputCost+m.Stats.OutputCost); err != nil {
-			log.Warnf("failed to update API key quota: %v", err)
-		}
-	}
-	channelStats := globalStats
-	channelStats.RequestCanceled = 0
-	channelStats.RequestIndeterminate = 0
-	if updateChannelStats {
-		op.StatsChannelUpdate(channelID, channelStats)
-	} else {
-		updateFinalChannelUsageStats(channelID, channelStats)
-	}
-	op.StatsSiteModelHourlyRecordAttempts(attempts, m.ActualModel)
+	channelID, channelName := recordOutcomeStatsUpdates(ctx, m.APIKeyID, outcome, m.Stats, m.ActualModel, duration, attempts, updateChannelStats, "failed to update API key quota: %v")
 
 	// 上游未上报 usage（或输入侧全为 0）时打告警，便于定位是哪个通道缺失 usage。
 	if outcome == model.RequestOutcomeSuccess && (m.InternalResponse == nil || m.InternalResponse.Usage == nil ||
@@ -575,30 +520,7 @@ func (m *RelayMetrics) saveLog(ctx context.Context, outcome model.RequestOutcome
 		HeaderPolicyTrace:    m.HeaderPolicyTrace,
 		TokenSource:          m.TokenSource,
 	}
-	if m.EffectivePrice != nil {
-		relayLog.PriceQuoteID = m.EffectivePrice.QuoteID
-		relayLog.PriceSource = m.EffectivePrice.Source
-		relayLog.PriceUnit = m.EffectivePrice.Unit
-		relayLog.PriceCurrency = m.EffectivePrice.Currency
-		relayLog.PriceInput = m.EffectivePrice.Input
-		relayLog.PriceOutput = m.EffectivePrice.Output
-		relayLog.PriceCacheRead = m.EffectivePrice.CacheRead
-		relayLog.PriceCacheWrite = m.EffectivePrice.CacheWrite
-		relayLog.PricePerRequest = m.EffectivePrice.PerRequest
-		groupMultiplier := m.EffectivePrice.GroupMultiplier
-		relayLog.PriceGroupMultiplier = &groupMultiplier
-		// 阶段 6：仅解析到价格（Source != unknown）时写 known——nil=未解析到价格（Z2 守卫）
-		if m.EffectivePrice.Source != model.PriceQuoteSourceUnknown {
-			known := m.EffectivePrice.GroupMultiplierKnown
-			relayLog.PriceGroupMultiplierKnown = &known
-		}
-		relayLog.PriceExchangeRateUSD = m.EffectivePrice.ExchangeRateToUSD
-		relayLog.PriceObservedAt = m.EffectivePrice.ObservedAt
-		relayLog.PriceStale = m.EffectivePrice.Stale
-		relayLog.PriceConvertible = m.EffectivePrice.Convertible
-		relayLog.PriceOriginalCost = m.PriceOriginalCost
-		relayLog.PriceMatchReason = m.EffectivePrice.MatchReason
-	}
+	applyPriceToRelayLog(&relayLog, m.EffectivePrice, m.PriceOriginalCost)
 
 	if apiKey, getErr := op.APIKeyGet(m.APIKeyID, ctx); getErr == nil {
 		relayLog.RequestAPIKeyName = apiKey.Name
@@ -750,4 +672,103 @@ func (m *RelayMetrics) filterResponseForLog(resp *transformerModel.InternalLLMRe
 		filtered.Choices[i].Delta = filterMsg(choice.Delta)
 	}
 	return &filtered
+}
+
+func applyPriceToRelayLog(relayLog *model.RelayLog, effective *model.EffectivePrice, originalCost float64) {
+	if effective == nil {
+		return
+	}
+	relayLog.PriceQuoteID = effective.QuoteID
+	relayLog.PriceSource = effective.Source
+	relayLog.PriceUnit = effective.Unit
+	relayLog.PriceCurrency = effective.Currency
+	relayLog.PriceInput = effective.Input
+	relayLog.PriceOutput = effective.Output
+	relayLog.PriceCacheRead = effective.CacheRead
+	relayLog.PriceCacheWrite = effective.CacheWrite
+	relayLog.PricePerRequest = effective.PerRequest
+	groupMultiplier := effective.GroupMultiplier
+	relayLog.PriceGroupMultiplier = &groupMultiplier
+	// Z2 守卫：仅解析到价格（Source != unknown）时写 known。
+	if effective.Source != model.PriceQuoteSourceUnknown {
+		known := effective.GroupMultiplierKnown
+		relayLog.PriceGroupMultiplierKnown = &known
+	}
+	relayLog.PriceExchangeRateUSD = effective.ExchangeRateToUSD
+	relayLog.PriceObservedAt = effective.ObservedAt
+	relayLog.PriceStale = effective.Stale
+	relayLog.PriceConvertible = effective.Convertible
+	relayLog.PriceOriginalCost = originalCost
+	relayLog.PriceMatchReason = effective.MatchReason
+}
+
+func applyPriceToUsageSnapshot(snapshot *model.AttemptUsageSnapshot, effective *model.EffectivePrice) {
+	if effective == nil {
+		return
+	}
+	snapshot.PriceQuoteID = effective.QuoteID
+	snapshot.PriceSource = effective.Source
+	snapshot.PriceUnit = effective.Unit
+	snapshot.PriceCurrency = effective.Currency
+	snapshot.PriceInput = effective.Input
+	snapshot.PriceOutput = effective.Output
+	snapshot.PriceCacheRead = effective.CacheRead
+	snapshot.PriceCacheWrite = effective.CacheWrite
+	snapshot.PricePerRequest = effective.PerRequest
+	snapshot.PriceMultiplier = effective.GroupMultiplier
+	snapshot.PriceRateToUSD = effective.ExchangeRateToUSD
+	snapshot.PriceObservedAt = effective.ObservedAt
+	snapshot.PriceStale = effective.Stale
+	snapshot.PriceConvertible = effective.Convertible
+	snapshot.PriceMatchReason = effective.MatchReason
+}
+
+func recordOutcomeStatsUpdates(
+	ctx context.Context,
+	apiKeyID int,
+	outcome model.RequestOutcome,
+	stats model.StatsMetrics,
+	actualModel string,
+	duration time.Duration,
+	attempts []model.ChannelAttempt,
+	updateChannelStats bool,
+	quotaWarnFormat string,
+) (int, string) {
+	globalStats := model.StatsMetrics{
+		WaitTime:    duration.Milliseconds(),
+		InputToken:  stats.InputToken,
+		OutputToken: stats.OutputToken,
+		InputCost:   stats.InputCost,
+		OutputCost:  stats.OutputCost,
+	}
+	switch outcome {
+	case model.RequestOutcomeSuccess:
+		globalStats.RequestSuccess = 1
+	case model.RequestOutcomeFailed:
+		globalStats.RequestFailed = 1
+	case model.RequestOutcomeClientCanceled:
+		globalStats.RequestCanceled = 1
+	default:
+		globalStats.RequestIndeterminate = 1
+	}
+	channelID, channelName := finalChannel(attempts)
+	op.StatsTotalUpdate(globalStats)
+	op.StatsHourlyUpdate(globalStats)
+	_ = op.StatsDailyUpdate(context.Background(), globalStats)
+	op.StatsAPIKeyUpdate(apiKeyID, globalStats)
+	if outcome == model.RequestOutcomeSuccess {
+		if err := op.APIKeyIncrementQuotaUsed(context.WithoutCancel(ctx), apiKeyID, stats.InputCost+stats.OutputCost); err != nil {
+			log.Warnf(quotaWarnFormat, err)
+		}
+	}
+	channelStats := globalStats
+	channelStats.RequestCanceled = 0
+	channelStats.RequestIndeterminate = 0
+	if updateChannelStats {
+		op.StatsChannelUpdate(channelID, channelStats)
+	} else {
+		updateFinalChannelUsageStats(channelID, channelStats)
+	}
+	op.StatsSiteModelHourlyRecordAttempts(attempts, actualModel)
+	return channelID, channelName
 }

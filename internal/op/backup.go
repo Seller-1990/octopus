@@ -1588,33 +1588,15 @@ func writeZipRelayLogsNDJSON(
 	zw *zip.Writer,
 	conn *gorm.DB,
 ) error {
-	entry, err := guard.createEntry(zw, "relay_logs.ndjson")
-	if err != nil {
-		return err
-	}
 	var lastID int64
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
+	return writeZipPagedNDJSON(ctx, guard, zw, "relay_logs.ndjson", func() ([]model.RelayLog, bool, error) {
 		var batch []model.RelayLog
 		if err := conn.Where("id > ?", lastID).Order("id ASC").Limit(dbExportLogBatchSize).Find(&batch).Error; err != nil {
-			return fmt.Errorf("zip read relay_logs: %w", err)
+			return nil, false, fmt.Errorf("zip read relay_logs: %w", err)
 		}
-		if len(batch) == 0 {
-			break
+		if len(batch) > 0 {
+			lastID = batch[len(batch)-1].ID
 		}
-		for i := range batch {
-			if err := guard.writeRecord(entry, "relay_logs.ndjson", &batch[i]); err != nil {
-				return err
-			}
-		}
-		lastID = batch[len(batch)-1].ID
-		if len(batch) < dbExportLogBatchSize {
-			break
-		}
-	}
-	return nil
+		return batch, len(batch) < dbExportLogBatchSize, nil
+	})
 }
