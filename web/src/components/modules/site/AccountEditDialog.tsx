@@ -131,7 +131,7 @@ function isManagedSecretCredential(value: SiteCredentialType) {
 function credentialOptions(platform: SitePlatform) {
     switch (platform) {
         case SitePlatform.Sub2API:
-            return [SiteCredentialType.AccessToken, SiteCredentialType.APIKey];
+            return [SiteCredentialType.AccessToken, SiteCredentialType.UsernamePassword, SiteCredentialType.APIKey];
         case SitePlatform.API:
             return [SiteCredentialType.AccessToken, SiteCredentialType.APIKey];
         default:
@@ -286,6 +286,10 @@ export function AccountEditDialog({ open, onOpenChange, site, account }: Account
             if (accountForm.credential_type === SiteCredentialType.UsernamePassword) {
                 if (!accountForm.username.trim() || !accountForm.password.trim()) {
                     toast.error(tForm('usernamePasswordRequired'));
+                    return;
+                }
+                if (currentPlatform === SitePlatform.Sub2API && !accountForm.username.includes('@')) {
+                    toast.error(tForm('sub2apiEmailRequired'));
                     return;
                 }
             }
@@ -571,7 +575,9 @@ export function AccountEditDialog({ open, onOpenChange, site, account }: Account
                                     >
                                         <div className="grid gap-4 md:grid-cols-2">
                                             <label className="grid gap-2 text-sm">
-                                                <span className="font-medium">{tForm('username')}</span>
+                                                <span className="font-medium">
+                                                    {currentPlatform === SitePlatform.Sub2API ? tForm('sub2apiEmail') : tForm('username')}
+                                                </span>
                                                 <Input
                                                     value={accountForm.username}
                                                     onChange={(event) =>
@@ -581,7 +587,7 @@ export function AccountEditDialog({ open, onOpenChange, site, account }: Account
                                                                 : current,
                                                         )
                                                     }
-                                                    placeholder={tForm('usernamePlaceholder')}
+                                                    placeholder={currentPlatform === SitePlatform.Sub2API ? 'name@example.com' : tForm('usernamePlaceholder')}
                                                     className="rounded-xl"
                                                 />
                                             </label>
@@ -603,6 +609,11 @@ export function AccountEditDialog({ open, onOpenChange, site, account }: Account
                                                 />
                                             </label>
                                         </div>
+                                        {currentPlatform === SitePlatform.Sub2API ? (
+                                            <p className="mt-3 text-xs text-muted-foreground">
+                                                {tForm('sub2apiPasswordHint')}
+                                            </p>
+                                        ) : null}
                                     </motion.div>
                                 ) : isManagedSecretCredential(accountForm.credential_type) ? (
                                     <motion.div

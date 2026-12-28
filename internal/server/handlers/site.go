@@ -593,7 +593,7 @@ func detectSitePlatform(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer cancel()
-	platform, defaultRouteType, err := sitesvc.DetectPlatform(ctx, request.URL)
+	platform, defaultRouteType, resolvedBaseURL, err := sitesync.DetectPlatformInfo(ctx, request.URL)
 	if err != nil {
 		resp.Error(c, http.StatusBadRequest, err.Error())
 		return
@@ -601,6 +601,9 @@ func detectSitePlatform(c *gin.Context) {
 	result := gin.H{"platform": platform}
 	if defaultRouteType != "" {
 		result["default_route_type"] = defaultRouteType
+	}
+	if resolvedBaseURL != "" {
+		result["base_url"] = resolvedBaseURL
 	}
 	resp.Success(c, result)
 }

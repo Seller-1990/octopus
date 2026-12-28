@@ -129,6 +129,13 @@ func fetchSub2APIGroups(ctx context.Context, siteRecord *model.Site, account *mo
 		}
 		items := parseGroupItemsFromAny(data)
 		if len(items) > 0 {
+			// Sub2API's /groups/available explicitly returns rate_multiplier, including 1.0.
+			for i := range items {
+				if items[i].Multiplier != nil {
+					known := true
+					items[i].MultiplierKnown = &known
+				}
+			}
 			return items, nil
 		}
 	}

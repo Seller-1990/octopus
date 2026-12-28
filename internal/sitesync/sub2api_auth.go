@@ -2,6 +2,8 @@ package sitesync
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -82,13 +84,31 @@ func ensureFreshSub2APIAccessTokenLocked(ctx context.Context, siteRecord *model.
 		return sub2APIRefreshResult{err: err}
 	}
 	accessToken := stripBearerPrefix(account.AccessToken)
+	canPasswordLogin := account.CredentialType == model.SiteCredentialTypeUsernamePassword &&
+		strings.TrimSpace(account.Username) != "" && account.Password != ""
+
 	if accessToken == "" {
+		if strings.TrimSpace(account.RefreshToken) != "" {
+			if token, err := refreshSub2APIManagedSession(ctx, siteRecord, account, ""); err == nil {
+				return sub2APIRefreshResult{token: token, refreshed: true}
+			} else if !canPasswordLogin {
+				return sub2APIRefreshResult{err: err}
+			}
+		}
+		if canPasswordLogin {
+			token, err := loginSub2APIWithPassword(ctx, siteRecord, account)
+			return sub2APIRefreshResult{token: token, refreshed: true, err: err}
+		}
 		return sub2APIRefreshResult{err: newAccessTokenRequiredError()}
 	}
 	if !forceRefresh && !shouldProactivelyRefreshSub2API(account) {
 		return sub2APIRefreshResult{token: accessToken}
 	}
 	if strings.TrimSpace(account.RefreshToken) == "" {
+		if canPasswordLogin {
+			token, err := loginSub2APIWithPassword(ctx, siteRecord, account)
+			return sub2APIRefreshResult{token: token, refreshed: true, err: err}
+		}
 		if forceRefresh {
 			return sub2APIRefreshResult{err: fmt.Errorf("sub2api refresh token is required; reauthenticate the site account")}
 		}
@@ -96,10 +116,98 @@ func ensureFreshSub2APIAccessTokenLocked(ctx context.Context, siteRecord *model.
 	}
 
 	refreshed, err := refreshSub2APIManagedSession(ctx, siteRecord, account, accessToken)
+	if err != nil && canPasswordLogin {
+		if token, loginErr := loginSub2APIWithPassword(ctx, siteRecord, account); loginErr == nil {
+			return sub2APIRefreshResult{token: token, refreshed: true}
+		}
+	}
 	if err != nil {
 		return sub2APIRefreshResult{err: err}
 	}
 	return sub2APIRefreshResult{token: refreshed, refreshed: true}
+}
+
+func loginSub2APIWithPassword(ctx context.Context, siteRecord *model.Site, account *model.SiteAccount) (string, error) {
+	if siteRecord == nil || account == nil {
+		return "", fmt.Errorf("site or account is nil")
+	}
+	email := strings.TrimSpace(account.Username)
+	if email == "" || !strings.Contains(email, "@") {
+		return "", fmt.Errorf("sub2api password login requires an email address as username")
+	}
+	if account.Password == "" {
+		return "", fmt.Errorf("sub2api password login requires a password")
+	}
+
+	requestCtx, cancel := context.WithTimeout(ctx, sub2APIRefreshRequestTimeout)
+	defer cancel()
+
+	payload, err := requestJSON(
+		requestCtx,
+		siteRecord,
+		"POST",
+		buildSiteURL(siteRecord.BaseURL, "/api/v1/auth/login"),
+		map[string]any{"email": email, "password": account.Password},
+		map[string]string{"Content-Type": "application/json"},
+		account,
+	)
+	if err != nil {
+		return "", fmt.Errorf("sub2api password login failed: %w", err)
+	}
+
+	data, err := unwrapSub2APIData(payload, "/api/v1/auth/login")
+	if err != nil {
+		return "", err
+	}
+	body, ok := data.(map[string]any)
+	if !ok {
+		return "", fmt.Errorf("sub2api login response missing data")
+	}
+	if required, ok := body["requires_2fa"].(bool); ok && required {
+		return "", fmt.Errorf("sub2api account requires 2FA (TOTP) at login; log in via browser and use an Access Token account instead")
+	}
+
+	accessToken := stripBearerPrefix(firstNonEmptyString(
+		jsonString(body["access_token"]),
+		jsonString(body["accessToken"]),
+		jsonString(body["token"]),
+	))
+	if accessToken == "" {
+		return "", fmt.Errorf("sub2api login response did not include access_token")
+	}
+	refreshToken := strings.TrimSpace(firstNonEmptyString(
+		jsonString(body["refresh_token"]),
+		jsonString(body["refreshToken"]),
+	))
+
+	refreshed := sub2APIRefreshedCredentials{
+		AccessToken:    accessToken,
+		RefreshToken:   refreshToken,
+		TokenExpiresAt: sub2APITokenExpiryMs(body, accessToken),
+	}
+	return persistSub2APIRefreshedCredentials(ctx, account, refreshed)
+}
+
+func sub2APITokenExpiryMs(body map[string]any, accessToken string) int64 {
+	if expiresIn := anyToInt64(body["expires_in"]); expiresIn > 0 && expiresIn < 315_360_000 {
+		return time.Now().Add(time.Duration(expiresIn) * time.Second).UnixMilli()
+	}
+	parts := strings.Split(accessToken, ".")
+	if len(parts) != 3 {
+		return 0
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return 0
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(raw, &claims); err != nil {
+		return 0
+	}
+	if exp := anyToInt64(claims["exp"]); exp > time.Now().Unix() && exp < 32_503_680_000 {
+		return exp * 1000
+	}
+	return 0
 }
 
 func reloadSub2APICredentials(ctx context.Context, account *model.SiteAccount) error {
@@ -181,7 +289,7 @@ func sub2APIRefreshDueAt(account *model.SiteAccount) time.Time {
 }
 
 func shouldRetrySub2APIAfterRefresh(err error, account *model.SiteAccount) bool {
-	if err == nil || account == nil || strings.TrimSpace(account.RefreshToken) == "" {
+	if err == nil || account == nil || (strings.TrimSpace(account.RefreshToken) == "" && account.CredentialType != model.SiteCredentialTypeUsernamePassword) {
 		return false
 	}
 	text := strings.ToLower(strings.TrimSpace(err.Error()))
@@ -255,8 +363,12 @@ func refreshSub2APIManagedSession(ctx context.Context, siteRecord *model.Site, a
 		return "", fmt.Errorf("sub2api token refresh failed")
 	}
 
+	return persistSub2APIRefreshedCredentials(ctx, account, refreshed)
+}
+
+func persistSub2APIRefreshedCredentials(ctx context.Context, account *model.SiteAccount, refreshed sub2APIRefreshedCredentials) (string, error) {
 	if refreshed.RefreshToken == "" {
-		refreshed.RefreshToken = refreshToken
+		refreshed.RefreshToken = strings.TrimSpace(account.RefreshToken)
 	}
 	account.AccessToken = refreshed.AccessToken
 	account.RefreshToken = refreshed.RefreshToken

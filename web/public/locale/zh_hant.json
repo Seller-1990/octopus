@@ -2155,6 +2155,12 @@
       "credentialApiKey": "API 金鑰（API Key）",
       "username": "使用者名稱",
       "usernamePlaceholder": "請輸入使用者名稱",
+
+      "sub2apiEmail": "登入信箱",
+
+      "sub2apiEmailRequired": "Sub2API 密碼登入需填寫該站點的註冊信箱地址",
+
+      "sub2apiPasswordHint": "填寫 Sub2API 註冊信箱和密碼即可自動取得並續期 Token；若帳號已開啟兩步驗證（2FA），請改用存取權杖登入。",
       "password": "密碼",
       "passwordPlaceholder": "請輸入密碼",
       "accessToken": "存取權杖（Access Token）",
@@ -2163,7 +2169,7 @@
       "refreshToken": "重新整理權杖（Refresh Token）",
       "refreshTokenPlaceholder": "可選：請輸入 refresh_token",
       "tokenExpiresAt": "token_expires_at",
-      "tokenExpiresPlaceholder": "可選：F12 中的時間戳或時間字串",
+      "tokenExpiresPlaceholder": "可選：Unix 秒/毫秒時間戳或日期時間（如 2027-01-01T00:00:00Z）",
       "sub2apiHint": "Sub2API 建議同時填寫 F12 裡的 <refreshToken>refresh_token</refreshToken> 與 <expiresAt>token_expires_at</expiresAt>，會在即將過期或收到 401 時自動續期。",
       "platformUserId": "平台使用者 ID（Platform User ID）",
       "platformUserIdPlaceholder": "例如 11494",
