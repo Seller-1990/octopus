@@ -953,6 +953,11 @@ func (i *ResponseInbound) finalOutputItems() []ResponsesItem {
 // GetInternalResponse returns the complete internal response for logging, statistics, etc.
 // For streaming: aggregates all stored stream chunks into a complete response
 // For non-streaming: returns the stored response
+// StoreNonStreamResponse stores response directly without marshaling client JSON.
+func (i *ResponseInbound) StoreNonStreamResponse(response *model.InternalLLMResponse) {
+	i.storedResponse = response
+}
+
 func (i *ResponseInbound) GetInternalResponse(ctx context.Context) (*model.InternalLLMResponse, error) {
 	if i.storedResponse != nil {
 		return i.storedResponse, nil

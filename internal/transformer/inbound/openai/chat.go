@@ -92,6 +92,11 @@ func (i *ChatInbound) TransformStreamEvents(ctx context.Context, events []model.
 // GetInternalResponse returns the complete internal response for logging, statistics, etc.
 // For streaming: aggregates all stored stream chunks into a complete response
 // For non-streaming: returns the stored response
+// StoreNonStreamResponse stores response directly without marshaling client JSON.
+func (i *ChatInbound) StoreNonStreamResponse(response *model.InternalLLMResponse) {
+	i.storedResponse = response
+}
+
 func (i *ChatInbound) GetInternalResponse(ctx context.Context) (*model.InternalLLMResponse, error) {
 	if i.storedResponse != nil {
 		return i.storedResponse, nil
