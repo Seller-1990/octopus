@@ -14,7 +14,7 @@ import (
 // 超时给足 30 分钟：modernc 纯 Go 驱动比 C SQLite 慢数倍，几 GB 库在
 // 低配 VPS 上可能超过 10 分钟，超限只会原子回滚零进展并次日重试。
 func DBVacuumTask() {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	ctx, cancel := context.WithTimeout(taskRunContext(), 30*time.Minute)
 	defer cancel()
 	ran, err := op.DBVacuumIfNeeded(ctx)
 	if err != nil {

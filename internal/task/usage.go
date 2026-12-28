@@ -9,7 +9,7 @@ import (
 )
 
 func UsageMaintenanceTask() {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(taskRunContext(), 5*time.Minute)
 	defer cancel()
 
 	if err := op.UsageFactsFlushPending(ctx); err != nil {
