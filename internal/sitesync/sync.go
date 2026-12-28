@@ -257,9 +257,6 @@ func syncManagementPlatform(ctx context.Context, siteRecord *model.Site, account
 }
 
 func syncSub2API(ctx context.Context, siteRecord *model.Site, account *model.SiteAccount) (*syncSnapshot, error) {
-	if account.CredentialType == model.SiteCredentialTypeUsernamePassword {
-		return nil, fmt.Errorf("sub2api does not support username/password login")
-	}
 	if account.CredentialType == model.SiteCredentialTypeAPIKey {
 		return syncWithDirectToken(ctx, siteRecord, account, resolveDirectToken(account), "manual")
 	}

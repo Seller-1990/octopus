@@ -936,6 +936,9 @@ func (t SiteCredentialType) Validate() error {
 func (s *Site) Normalize() {
 	s.Name = strings.TrimSpace(s.Name)
 	s.BaseURL = strings.TrimRight(strings.TrimSpace(s.BaseURL), "/")
+	if s.Platform == SitePlatformSub2API {
+		s.BaseURL = normalizeSub2APIBaseURL(s.BaseURL)
+	}
 	if s.SiteProxy != nil {
 		trimmed := strings.TrimSpace(*s.SiteProxy)
 		if trimmed == "" {
@@ -968,6 +971,27 @@ func (s *Site) Normalize() {
 	s.Tags = NormalizeSiteTags(s.Tags)
 	s.RouteBaseURLs = NormalizeSiteRouteBaseURLs(s.RouteBaseURLs)
 	s.normalizeLegacyAPIPlatform()
+}
+
+func normalizeSub2APIBaseURL(baseURL string) string {
+	for i := 0; i < 4; i++ {
+		lower := strings.ToLower(baseURL)
+		matched := false
+		for _, suffix := range []string{"/api/v1", "/v1", "/models"} {
+			if strings.HasSuffix(lower, suffix) {
+				candidate := strings.TrimRight(baseURL[:len(baseURL)-len(suffix)], "/")
+				if parsed, err := url.Parse(candidate); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+					baseURL = candidate
+					matched = true
+					break
+				}
+			}
+		}
+		if !matched {
+			break
+		}
+	}
+	return baseURL
 }
 
 func (s *Site) normalizeLegacyAPIPlatform() {

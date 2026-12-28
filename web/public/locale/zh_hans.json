@@ -2155,6 +2155,12 @@
       "credentialApiKey": "API 密钥（API Key）",
       "username": "用户名",
       "usernamePlaceholder": "请输入用户名",
+
+      "sub2apiEmail": "登录邮箱",
+
+      "sub2apiEmailRequired": "Sub2API 密码登录需填写该站点的注册邮箱地址",
+
+      "sub2apiPasswordHint": "填写 Sub2API 注册邮箱和密码即可自动获取并续期 Token；若账号已开启两步验证（2FA），请改用访问令牌登录。",
       "password": "密码",
       "passwordPlaceholder": "请输入密码",
       "accessToken": "访问令牌（Access Token）",
@@ -2163,7 +2169,7 @@
       "refreshToken": "刷新令牌（Refresh Token）",
       "refreshTokenPlaceholder": "可选：请输入 refresh_token",
       "tokenExpiresAt": "token_expires_at",
-      "tokenExpiresPlaceholder": "可选：F12 中的时间戳或时间字符串",
+      "tokenExpiresPlaceholder": "可选：Unix 秒/毫秒时间戳或日期时间（如 2027-01-01T00:00:00Z）",
       "sub2apiHint": "Sub2API 推荐同时填写 F12 里的 <refreshToken>refresh_token</refreshToken> 与 <expiresAt>token_expires_at</expiresAt>，会在快过期或 401 时自动续期。",
       "platformUserId": "平台用户 ID（Platform User ID）",
       "platformUserIdPlaceholder": "例如 11494",

@@ -751,7 +751,7 @@ export function useImportMetAPI() {
 export function useDetectSitePlatform() {
   return useMutation({
     mutationFn: async (url: string) =>
-      apiClient.post<{ platform: string; default_route_type?: string }>("/api/v1/site/detect", { url }),
+      apiClient.post<{ platform: string; default_route_type?: string; base_url?: string }>("/api/v1/site/detect", { url }),
     onError: (error) => logger.error("平台检测失败:", error),
   });
 }

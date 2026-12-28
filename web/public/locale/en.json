@@ -2155,6 +2155,12 @@
       "credentialApiKey": "API key",
       "username": "Username",
       "usernamePlaceholder": "Enter the username",
+
+      "sub2apiEmail": "Login email",
+
+      "sub2apiEmailRequired": "Sub2API password login requires the account's registered email address",
+
+      "sub2apiPasswordHint": "Enter your Sub2API registered email and password to fetch and renew tokens automatically. If 2FA is enabled on the account, use Access Token instead.",
       "password": "Password",
       "passwordPlaceholder": "Enter the password",
       "accessToken": "Access token",
@@ -2163,7 +2169,7 @@
       "refreshToken": "Refresh token",
       "refreshTokenPlaceholder": "Optional: enter refresh_token",
       "tokenExpiresAt": "token_expires_at",
-      "tokenExpiresPlaceholder": "Optional: timestamp or date string from DevTools",
+      "tokenExpiresPlaceholder": "Optional: Unix seconds/ms timestamp or datetime (e.g. 2027-01-01T00:00:00Z)",
       "sub2apiHint": "For Sub2API, enter both <refreshToken>refresh_token</refreshToken> and <expiresAt>token_expires_at</expiresAt> from DevTools so the token can refresh before expiry or after a 401 response.",
       "platformUserId": "Platform user ID",
       "platformUserIdPlaceholder": "For example: 11494",

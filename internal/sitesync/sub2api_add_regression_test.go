@@ -123,7 +123,17 @@ func TestSub2APISiteBaseURLNormalizeAPIPathSuffixes(t *testing.T) {
 func writeSub2APICommonSyncResponses(t *testing.T, w http.ResponseWriter, r *http.Request, expectedBearer string) bool {
 	t.Helper()
 	w.Header().Set("Content-Type", "application/json")
-	if r.URL.Path != "/api/v1/keys" && r.URL.Path != "/api/v1/groups/available" && r.URL.Path != "/v1/models" {
+	if r.URL.Path == "/v1/models" {
+		auth := r.Header.Get("Authorization")
+		if auth == "Bearer sk-s2-vip" || auth == "Bearer sk-s2-std" {
+			_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"gpt-5.2","object":"model"},{"id":"claude-sonnet-4-5","object":"model"}]}`))
+		} else {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":"API_KEY_REQUIRED","message":"API key is required"}`))
+		}
+		return true
+	}
+	if r.URL.Path != "/api/v1/keys" && r.URL.Path != "/api/v1/groups/available" {
 		return false
 	}
 	if r.Header.Get("Authorization") != expectedBearer {
@@ -142,8 +152,6 @@ func writeSub2APICommonSyncResponses(t *testing.T, w http.ResponseWriter, r *htt
 			{"id":5,"name":"VIP 5","rate_multiplier":0.6},
 			{"id":6,"name":"Std 1x","rate_multiplier":1.0}
 		]}`))
-	case "/v1/models":
-		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"gpt-5.2","object":"model"},{"id":"claude-sonnet-4-5","object":"model"}]}`))
 	}
 	return true
 }

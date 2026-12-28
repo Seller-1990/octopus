@@ -233,6 +233,7 @@ export function SiteEditDialog({ open, onOpenChange, site, onCreated, allTags }:
             }
 
             let platform = siteForm.platform;
+            let baseURL = siteForm.base_url.trim();
             let defaultRouteType = siteForm.default_route_type;
             if (!platform && !site) {
                 try {
@@ -240,11 +241,19 @@ export function SiteEditDialog({ open, onOpenChange, site, onCreated, allTags }:
                         siteForm.base_url.trim(),
                     );
                     platform = detected.platform as SitePlatform;
+                    if (detected.base_url && detected.base_url.trim()) {
+                        baseURL = detected.base_url.trim();
+                    }
                     if (detected.default_route_type) {
                         defaultRouteType = detected.default_route_type;
+                    }
+                    if (detected.default_route_type || detected.base_url) {
                         setSiteForm((current) => ({
                             ...current,
-                            default_route_type: detected.default_route_type!,
+                            ...(detected.default_route_type
+                                ? { default_route_type: detected.default_route_type! }
+                                : {}),
+                            ...(detected.base_url ? { base_url: baseURL } : {}),
                         }));
                     }
                     toast.success(
@@ -298,7 +307,7 @@ export function SiteEditDialog({ open, onOpenChange, site, onCreated, allTags }:
             const payload = {
                 name: siteForm.name.trim(),
                 platform: platform as SitePlatform,
-                base_url: siteForm.base_url.trim(),
+                base_url: baseURL,
                 enabled: siteForm.enabled,
                 proxy_mode: siteForm.proxy_mode,
                 proxy_config_id:
