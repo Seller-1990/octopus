@@ -138,6 +138,13 @@ func clonedDefaultTransport() (*http.Transport, error) {
 		return nil, fmt.Errorf("default transport is not *http.Transport")
 	}
 	cloned := transport.Clone()
+	// Go 默认 MaxIdleConnsPerHost=2：高并发网关把请求打向同一个上游域名时，
+	// 第 3 条空闲连接归还即被关闭，下一波又要重新 TCP/TLS 握手，导致大量
+	// TIME_WAIT 与临时源端口耗尽（EADDRNOTAVAIL），甚至误触发渠道熔断。
+	// 提高到 128 条/上游主机（空闲池全局 1024），同时保持 MaxConnsPerHost=0
+	// 不限制在途突发并发数，避免连接池排队。
+	cloned.MaxIdleConns = 1024
+	cloned.MaxIdleConnsPerHost = 128
 	// 被墙/不可达站点会卡在 TCP 连接或 TLS 握手阶段（Go 默认无连接超时，
 	// TLS 握手 10s），导致 Failover 前等待过长。这里应用可配置的短超时，
 	// 让故障快速降级到下一个候选。
