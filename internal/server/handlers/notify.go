@@ -49,9 +49,12 @@ func streamNotify(c *gin.Context) {
 
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
+	liveCtx := LiveStreamContext()
 	for {
 		select {
 		case <-c.Request.Context().Done():
+			return
+		case <-liveCtx.Done():
 			return
 		case <-heartbeat.C:
 			if err := writeLiveSSEHeartbeat(c); err != nil {

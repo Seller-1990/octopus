@@ -11,7 +11,7 @@ import (
 
 	"github.com/bestruirui/octopus/internal/conf"
 	"github.com/bestruirui/octopus/internal/relay/bodycache"
-	_ "github.com/bestruirui/octopus/internal/server/handlers"
+	"github.com/bestruirui/octopus/internal/server/handlers"
 	"github.com/bestruirui/octopus/internal/server/middleware"
 	"github.com/bestruirui/octopus/internal/server/resp"
 	"github.com/bestruirui/octopus/internal/server/router"
@@ -49,6 +49,8 @@ func Start() error {
 		return fmt.Errorf("register routes: %w", err)
 	}
 
+	handlers.InitLiveStreamContext()
+	httpSrv.RegisterOnShutdown(handlers.StopLiveStreams)
 	httpSrv.Addr = address
 	httpSrv.Handler = r
 	safe.Go("http-listen", func() {
@@ -97,6 +99,8 @@ func newEngine() (*gin.Engine, error) {
 }
 
 func Close() error {
+	// Close management SSE subscriptions first so they never hold up HTTP drain.
+	handlers.StopLiveStreams()
 	// F08：先 drain 再关——httpSrv.Close() 会立即掐断在途连接，LLM 流式
 	// 请求被硬断后费用记为 indeterminate。给 10s 优雅收尾，超时仍有连接
 	// 未退出时强制关闭，避免卡死停机链。

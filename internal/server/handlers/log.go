@@ -374,6 +374,10 @@ func prepareLiveSSE(c *gin.Context) {
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Connection", "keep-alive")
 	c.Header("X-Accel-Buffering", "no")
+	// Flush status and headers immediately so clients do not block until the first
+	// event or the 15s heartbeat when there is no snapshot.
+	c.Status(http.StatusOK)
+	c.Writer.Flush()
 }
 
 func writeLiveSSE(c *gin.Context, event string, data any) error {
@@ -433,9 +437,12 @@ func streamLiveOverview(c *gin.Context) {
 
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
+	liveCtx := LiveStreamContext()
 	for {
 		select {
 		case <-c.Request.Context().Done():
+			return
+		case <-liveCtx.Done():
 			return
 		case <-heartbeat.C:
 			if err := writeLiveSSEHeartbeat(c); err != nil {
@@ -473,9 +480,12 @@ func streamLiveDetail(c *gin.Context) {
 
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
+	liveCtx := LiveStreamContext()
 	for {
 		select {
 		case <-c.Request.Context().Done():
+			return
+		case <-liveCtx.Done():
 			return
 		case <-heartbeat.C:
 			if err := writeLiveSSEHeartbeat(c); err != nil {
