@@ -6,23 +6,57 @@ import (
 )
 
 type StreamAggregator struct {
-	chunks []*InternalLLMResponse
+	started           bool
+	id                string
+	created           int64
+	model             string
+	systemFingerprint string
+	serviceTier       string
+	usage             *Usage
+	accs              map[int]*choiceAccumulator
 }
 
+// Add 在接收分片时直接折叠进累加器，不保留各分片的结构体切片：
+// 长流或高并发流下，内存占用从 O(分片数 × 结构体大小) 降为 O(最终聚合文本大小)。
 func (a *StreamAggregator) Add(chunk *InternalLLMResponse) {
-	if chunk == nil || chunk.Object == "[DONE]" {
+	if a == nil || chunk == nil || chunk.Object == "[DONE]" {
 		return
 	}
-	a.chunks = append(a.chunks, chunk)
+	if !a.started {
+		a.started = true
+		a.created = chunk.Created
+		a.systemFingerprint = chunk.SystemFingerprint
+		a.serviceTier = chunk.ServiceTier
+	}
+	if chunk.ID != "" {
+		a.id = chunk.ID
+	}
+	if chunk.Model != "" {
+		a.model = chunk.Model
+	}
+	if chunk.Usage != nil {
+		a.usage = chunk.Usage
+	}
+	if len(chunk.Choices) > 0 && a.accs == nil {
+		a.accs = make(map[int]*choiceAccumulator)
+	}
+	for _, choice := range chunk.Choices {
+		acc := a.accs[choice.Index]
+		if acc == nil {
+			acc = &choiceAccumulator{choice: &Choice{Index: choice.Index, Message: &Message{}}}
+			a.accs[choice.Index] = acc
+		}
+		mergeChoiceDelta(acc, choice)
+	}
 }
 
 func (a *StreamAggregator) Reset() {
-	a.chunks = nil
+	if a == nil {
+		return
+	}
+	*a = StreamAggregator{}
 }
 
-// choiceAccumulator 在单次 Response() 合并过程中用 strings.Builder 累加增量
-// 字符串字段，最后一次性物化。直接对 Message 字段做 `+=` 是 O(N²) 拷贝——
-// 200KB 文本 / 1000 分片 ≈ 100MB memcpy，音频转写可达秒级停顿。
 type choiceAccumulator struct {
 	choice     *Choice
 	content    strings.Builder
@@ -32,52 +66,26 @@ type choiceAccumulator struct {
 }
 
 func (a *StreamAggregator) Response() *InternalLLMResponse {
-	if a == nil || len(a.chunks) == 0 {
+	if a == nil || !a.started {
 		return nil
 	}
-
-	firstChunk := a.chunks[0]
 	result := &InternalLLMResponse{
-		ID:                firstChunk.ID,
+		ID:                a.id,
 		Object:            "chat.completion",
-		Created:           firstChunk.Created,
-		Model:             firstChunk.Model,
-		SystemFingerprint: firstChunk.SystemFingerprint,
-		ServiceTier:       firstChunk.ServiceTier,
+		Created:           a.created,
+		Model:             a.model,
+		SystemFingerprint: a.systemFingerprint,
+		ServiceTier:       a.serviceTier,
+		Usage:             a.usage,
 	}
-	accs := make(map[int]*choiceAccumulator)
-
-	for _, chunk := range a.chunks {
-		if chunk == nil {
-			continue
-		}
-		if chunk.ID != "" {
-			result.ID = chunk.ID
-		}
-		if chunk.Model != "" {
-			result.Model = chunk.Model
-		}
-		if chunk.Usage != nil {
-			result.Usage = chunk.Usage
-		}
-		for _, choice := range chunk.Choices {
-			acc := accs[choice.Index]
-			if acc == nil {
-				acc = &choiceAccumulator{choice: &Choice{Index: choice.Index, Message: &Message{}}}
-				accs[choice.Index] = acc
-			}
-			mergeChoiceDelta(acc, choice)
-		}
-	}
-
-	result.Choices = make([]Choice, 0, len(accs))
-	indices := make([]int, 0, len(accs))
-	for idx := range accs {
+	result.Choices = make([]Choice, 0, len(a.accs))
+	indices := make([]int, 0, len(a.accs))
+	for idx := range a.accs {
 		indices = append(indices, idx)
 	}
 	sort.Ints(indices)
 	for _, idx := range indices {
-		acc := accs[idx]
+		acc := a.accs[idx]
 		if acc.content.Len() > 0 {
 			content := acc.content.String()
 			acc.choice.Message.Content.Content = &content
